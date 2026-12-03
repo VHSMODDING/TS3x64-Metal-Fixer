@@ -1,4 +1,57 @@
-TS3 Mac Fixer by VHSmodding
-1. Glisse dans Applications. 2. CLIC DROIT > Ouvrir (1re fois). 3. Applique puis Lance le jeu. Reversible: Tout annuler.
-EN: Drag to Applications. First launch: RIGHT-CLICK > Open. Then Apply, Launch game.
-https://ko-fi.com/vhsmodding  https://github.com/VHSMODDING
+TS3 Mac Fixer — VHSmodding
+
+FRANÇAIS — INSTALLATION
+
+1. Ouvrez le fichier « TS3 Mac Fixer.dmg ».
+2. Glissez « TS3 Mac Fixer.app » sur le dossier Applications.
+3. Ouvrez l’app depuis Applications, puis éjectez le disque TS3 Mac Fixer.
+
+Si macOS bloque l’ouverture parce que le développeur ne peut pas être vérifié :
+- Essayez d’abord d’ouvrir l’app une fois depuis Applications.
+- Ouvrez le menu Apple > Réglages Système > Confidentialité et sécurité.
+- Descendez jusqu’à la section Sécurité et cliquez sur « Ouvrir quand même »
+  à côté du message concernant TS3 Mac Fixer.
+- Confirmez avec votre mot de passe ou Touch ID, puis cliquez sur « Ouvrir »
+  si macOS vous le demande.
+Sur certaines versions de macOS, un clic droit sur l’app > Ouvrir suffit.
+Cette autorisation concerne l’app téléchargée depuis une source de confiance.
+Aide Apple : https://support.apple.com/fr-fr/102445
+
+UTILISATION
+
+1. Fermez Les Sims 3 avant d’appliquer ou de retirer des correctifs.
+2. Laissez l’app détecter le jeu, ou utilisez Parcourir pour le sélectionner.
+3. Choisissez vos correctifs, puis cliquez sur Appliquer.
+4. Lancez le jeu pour vérifier le résultat.
+Pour retirer les correctifs, utilisez « Tout annuler » dans l’app.
+Pour les correctifs installés sous forme de packages, lancez le jeu au moins
+une fois afin qu’il crée son dossier dans Documents.
+
+ENGLISH — INSTALLATION
+
+1. Open “TS3 Mac Fixer.dmg”.
+2. Drag “TS3 Mac Fixer.app” onto the Applications folder.
+3. Open the app from Applications, then eject the TS3 Mac Fixer disk.
+
+If macOS blocks the app because its developer cannot be verified:
+- First try opening the app once from Applications.
+- Open Apple menu > System Settings > Privacy & Security.
+- Scroll down to Security and click “Open Anyway” next to the message
+  about TS3 Mac Fixer.
+- Confirm with your password or Touch ID, then click “Open” if prompted.
+On some macOS versions, right-clicking the app > Open is enough.
+Use this exception for an app downloaded from a trusted source.
+Apple help: https://support.apple.com/en-us/102445
+
+USAGE
+
+1. Quit The Sims 3 before applying or removing fixes.
+2. Let the app detect the game, or use Browse to select it.
+3. Choose your fixes, then click Apply.
+4. Launch the game to check the result.
+To remove the fixes, use “Undo all” in the app.
+For package fixes, launch the game at least once so it creates its folder
+in Documents.
+
+https://ko-fi.com/vhsmodding
+https://github.com/VHSMODDING

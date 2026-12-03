@@ -90,3 +90,8 @@ This project is not affiliated with Electronic Arts. The Sims is a trademark of 
 ## License
 
 The project's original source code is licensed under the [MIT License](LICENSE), copyright © 2026 VHSmodding. Retain the copyright and license notice when redistributing it. Third-party code and bundled assets are subject to their respective authors' terms; the project license does not override them. Fishhook is distributed under its own [MIT license](dylib/FISHHOOK-LICENSE.txt).
+### Brighter interiors
+
+Optional native fix, disabled by default. Scales the width and height of rectangular window light sources, or the radius of circular window sources, by 1.8–2.6 depending on the original light source size, after LITE data loads. It changes the light source geometry; it does not multiply screen brightness or provide physically based lighting. Other light types are left unchanged. Custom content using window light types is included; a light override already enlarging these sources may produce an excessive result when combined.
+
+Restart the game after applying or disabling this option. The hook changes loaded resources only; original package files are untouched. It accepts only the tested Mac executable UUID and expected loader entry; incompatible binaries are skipped. Diagnostics are written to `/tmp/ts3-windowlight.log` when active. The live prototype confirmed doubled dimensions and received preliminary visual feedback; the packaged startup path and circular windows still need an in-game validation.
