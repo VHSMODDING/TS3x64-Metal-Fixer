@@ -1,3 +1,8 @@
+## TS3 Mac Fixer 1.5.0
+
+- New: **Blue sunlight reflections** fix, on by default. Sunlight reflections no longer show a blue tint indoors and outdoors: the reflection cube maps are read as neutral grey, keeping their brightness. Reflections lose their colour (a red wall no longer reflects red). Requires **Flickering frosted windows**; **Revert all** removes it.
+- New interface for TS3 Mac Fixer, for better readability.
+
 ## TS3 Mac Fixer 1.4.2
 
 - New: **Remove bloom (glow) effect**, off by default. Adds `RenderPostProcessEnabled false` to the *On* setting of `AdvancedRendering` in `GraphicsRules.sgr`. Lamps and headlights no longer glow, and the heat haze in Egypt disappears. **Revert all** removes the line.

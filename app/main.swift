@@ -37,8 +37,9 @@ let FIXES: [Fix] = [
     Fix(id: "sfprofont", name: "Police SF Font Bold", detail: tr("(Police native macOS)","(Native macOS font)"), kind: .override_),
     Fix(id: "eyelashes", name: tr("Cils EA buggés","Buggy EA eyelashes"), detail: tr("Retire les cils EA qui bugguent ([Slamyy](https://modthesims.info/m/10188588)).","Removes buggy EA eyelashes ([Slamyy](https://modthesims.info/m/10188588))."), kind: .override_),
     Fix(id: "redpool", name: tr("Correction piscines rouges","Red pools fix"), detail: "", kind: .shader),
-    Fix(id: "redflash", name: tr("Correction flash rose","Pink flash fix"), detail: "", kind: .shader, beta: true),
+    Fix(id: "redflash", name: tr("Correction flash rose","Pink flash fix"), detail: "", kind: .shader),
     Fix(id: "frostwindows", name: tr("Vitres givrées qui clignotent","Flickering frosted windows"), detail: tr("En hiver, les fenêtres des bâtiments communautaires ne clignotent plus.","In winter, community building windows no longer flicker."), kind: .shader),
+    Fix(id: "sunreflect", name: tr("Reflets bleus du soleil","Blue sunlight reflections"), detail: tr("Reflets neutres au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que le correctif « Vitres givrées » soit aussi actif.","Neutral reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} fix to be active too."), kind: .shader),
     Fix(id: "gfxrules", name: tr("Optimisation des paramètres graphiques conseillés pour Apple Silicon","Recommended graphics settings for Apple Silicon"), detail: "", kind: .config),
     Fix(id: "nobloom", name: tr("Supprimer l'effet bloom (halo lumineux)","Remove bloom (glow) effect"), detail: tr("Image moins voilée. Retire aussi le halo des lampes et des phares, et la brume de chaleur en Égypte.","Less washed-out image. Also removes the glow of lamps and headlights, and the heat haze in Egypt."), kind: .config),
     Fix(id: "perfini", name: tr("Réglages de performance conseillés pour Apple Silicon","Recommended performance settings for Apple Silicon"), detail: tr("Plus de temps de calcul pour les Sims, les chargements et les textures, mémoire de ressources ~4 Go.","More processing time for Sims, loading and textures; ~4 GB resource memory."), kind: .config),
@@ -50,7 +51,7 @@ let FIXES: [Fix] = [
 final class Engine: ObservableObject {
     @Published var gamePath: String = ""      // chemin du Sims3Launcher.app (ou The Sims 3.app)
     @Published var log: String = ""
-    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "terrainpaint": true, "launcherfix": true]
+    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "launcherfix": true]
     @Published var busy = false
 
     var bundleRes: String { Bundle.main.resourcePath ?? "" }
@@ -103,7 +104,7 @@ final class Engine: ObservableObject {
             }
         }
         if let data = fm.contents(atPath: shaderPath(c)) {
-            for id in ["redpool","redflash","frostwindows"] {
+            for id in ["redpool","redflash","frostwindows","sunreflect"] {
                 var on = false
                 if let r = shaderRanges(id) { on = (checkShader(data, r, install: true) == .already) }
                 let v = on; DispatchQueue.main.async { self.enabled[id] = v }
@@ -533,6 +534,7 @@ final class Engine: ObservableObject {
         return out
     }
     func shaderRanges(_ id: String) -> [(Int,[UInt8],[UInt8])]? {
+        if id == "sunreflect" { return binaryShaderRanges("sun_reflect_patch.bin") }
         let patchFiles = ["shader_patches.json", "hdr_tonemap_patch.json"]
         var entry: [String:Any]?
         for file in patchFiles {
@@ -548,6 +550,24 @@ final class Engine: ObservableObject {
             out.append((off, hexToBytes(f), hexToBytes(t)))
         }
         return out
+    }
+    // Format binaire compressé (DEFLATE brut) : "TS3P", u32 n, puis n × (u64 off, u32 len, from[len], to[len]).
+    func binaryShaderRanges(_ file: String) -> [(Int,[UInt8],[UInt8])]? {
+        let p = (bundleRes as NSString).appendingPathComponent(file)
+        guard let z = FileManager.default.contents(atPath: p),
+              let raw = try? (z as NSData).decompressed(using: .zlib) as Data else { return nil }
+        let b = [UInt8](raw)
+        guard b.count >= 8, b[0..<4] == [0x54,0x53,0x33,0x50][0..<4] else { return nil }
+        func u(_ at: Int, _ n: Int) -> Int { var v = 0; for i in (0..<n).reversed() { v = v << 8 | Int(b[at+i]) }; return v }
+        let n = u(4, 4); var at = 8; var out = [(Int,[UInt8],[UInt8])]()
+        out.reserveCapacity(n)
+        for _ in 0..<n {
+            guard at + 12 <= b.count else { return nil }
+            let off = u(at, 8), len = u(at+8, 4); at += 12
+            guard at + 2*len <= b.count else { return nil }
+            out.append((off, Array(b[at..<at+len]), Array(b[at+len..<at+2*len]))); at += 2*len
+        }
+        return at == b.count ? out : nil
     }
     func shaderPath(_ contents: String) -> String {
         (contents as NSString).appendingPathComponent("Resources/Shaders_metal.precomp")
@@ -651,7 +671,12 @@ final class Engine: ObservableObject {
             let modsReady = !(anyPkg || anyOvr) || self.ensureModsSetup()
             for id in self.packageFiles.keys where modsReady || !(self.enabled[id] ?? false) { _ = self.applyPackage(id, install: self.enabled[id] ?? false) }
             for id in self.overrideFiles.keys where modsReady || !(self.enabled[id] ?? false) { _ = self.applyOverride(id, install: self.enabled[id] ?? false) }
+            // sunreflect s'applique par-dessus frostwindows (plages communes) : retiré avant, posé après.
+            let sunOn = (self.enabled["sunreflect"] ?? false) && (self.enabled["frostwindows"] ?? false)
+            if (self.enabled["sunreflect"] ?? false) && !sunOn { self.L(tr("Reflets du soleil : nécessite « Vitres givrées », non appliqué.", "Sunlight reflections: requires \u{201C}Flickering frosted windows\u{201D}; not applied.")) }
+            if !sunOn { _ = self.patchShader(contents, "sunreflect", install: false) }
             for id in ["redpool","redflash","frostwindows"] { _ = self.patchShader(contents, id, install: self.enabled[id] ?? false) }
+            if sunOn { _ = self.patchShader(contents, "sunreflect", install: true) }
             for c in self.configPatches { _ = self.patchConfig(contents, c.json, install: self.enabled[c.id] ?? false) }
             _ = self.applyLauncherFix(install: self.enabled["launcherfix"] ?? false)
             self.clearCaches()
@@ -661,11 +686,31 @@ final class Engine: ObservableObject {
     }
 
     func launchGame() {
-        guard !gamePath.isEmpty else { return }
-        // lance le Sims3Launcher.app (ou The Sims 3.app) puis ferme l'outil
-        let cfg = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: gamePath), configuration: cfg) { _, _ in
-            DispatchQueue.main.async { NSApp.terminate(nil) }
+        let workspace = NSWorkspace.shared
+        let defaultURL = URL(fileURLWithPath: "/Applications/EA app.app")
+        let appURL = workspace.urlForApplication(withBundleIdentifier: "com.ea.mac.eaapp")
+            ?? (FileManager.default.fileExists(atPath: defaultURL.path) ? defaultURL : nil)
+        guard let appURL = appURL else {
+            L(tr("EA app est introuvable. Installe EA app pour lancer le jeu.", "EA app was not found. Install EA app to launch the game."))
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.messageText = tr("EA app introuvable", "EA app not found")
+                alert.informativeText = tr("Installe EA app, puis lance Les Sims 3 depuis ta bibliothèque.", "Install EA app, then launch The Sims 3 from your library.")
+                alert.runModal()
+            }
+            return
+        }
+        workspace.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error = error {
+                self.L(tr("Impossible d’ouvrir EA app : ", "Could not open EA app: ") + error.localizedDescription)
+                DispatchQueue.main.async {
+                    let alert = NSAlert(error: error)
+                    alert.messageText = tr("Impossible d’ouvrir EA app", "Could not open EA app")
+                    alert.runModal()
+                }
+            } else {
+                self.L(tr("EA app ouverte. Lance Les Sims 3 depuis ta bibliothèque.", "EA app opened. Launch The Sims 3 from your library."))
+            }
         }
     }
 
@@ -676,7 +721,7 @@ final class Engine: ObservableObject {
             self.revertNative(contents)
             for id in self.packageFiles.keys { _ = self.applyPackage(id, install: false) }
             for id in self.overrideFiles.keys { _ = self.applyOverride(id, install: false) }
-            for id in ["frostwindows","redflash","redpool"] { _ = self.patchShader(contents, id, install: false) }
+            for id in ["sunreflect","frostwindows","redflash","redpool"] { _ = self.patchShader(contents, id, install: false) }
             for c in self.configPatches { _ = self.patchConfig(contents, c.json, install: false) }
             _ = self.applyLauncherFix(install: false)
             self.clearCaches()
@@ -703,68 +748,158 @@ let windowHeight: CGFloat = {
     return max(480, min(820, avail - 60))
 }()
 
+struct Plumbob: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct ContentView: View {
     @StateObject var eng = Engine()
     @State private var showingAbout = false
+    @State private var showLog = false
+    @State private var selectedSection = 0
+    private let blue = Color(red: 0.05, green: 0.27, blue: 0.46)
+    private let green = Color(red: 0.29, green: 0.61, blue: 0.12)
+    private let sections = [tr("Affichage", "Display"), tr("Mods", "Mods"), tr("Graphismes", "Graphics"), tr("Réglages", "Settings"), tr("Lanceur", "Launcher")]
+    private let icons = ["display", "puzzlepiece.extension", "sparkles", "slider.horizontal.3", "play.rectangle"]
+
+    private func sectionIndex(_ kind: FixKind) -> Int {
+        switch kind {
+        case .native: return 0
+        case .package, .override_: return 1
+        case .shader: return 2
+        case .config: return 3
+        case .launcher: return 4
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("TS3 Mac Fixer").font(.title.bold())
-                Spacer()
-                Button(action: { showingAbout = true }) {
-                    Image(systemName: "questionmark.circle").font(.title2)
-                }.buttonStyle(.plain).help(tr("À propos","About"))
-            }
-            Text(tr("Correctifs pour Les Sims 3 sur macOS. À appliquer sur ta propre copie du jeu.",
-                    "Fixes for The Sims 3 on macOS. Apply to your own copy of the game."))
-                .font(.caption).foregroundColor(.secondary)
-
-            HStack {
-                TextField(tr("Chemin de Sims3Launcher.app","Path to Sims3Launcher.app"), text: $eng.gamePath).textFieldStyle(.roundedBorder)
-                Button(tr("Parcourir…","Browse…")) { pick() }
-                Button(tr("Détecter","Detect")) { eng.autodetect() }
-            }
-
-            Divider()
-            ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(FIXES.enumerated()), id: \.element.id) { i, fix in
-                if i == 0 || sectionTitle(FIXES[i - 1].kind) != sectionTitle(fix.kind) {
-                    Text(sectionTitle(fix.kind)).font(.caption.bold()).foregroundColor(.secondary)
-                        .padding(.top, i == 0 ? 0 : 6)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Plumbob().fill(LinearGradient(colors: [Color(red: 0.77, green: 0.95, blue: 0.31), green, Color(red: 0.10, green: 0.37, blue: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 23, height: 43).shadow(color: .black.opacity(0.25), radius: 2, y: 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("TS3 Mac Fixer").font(.system(size: 22, weight: .bold, design: .rounded))
+                    Text(tr("Correctifs pour Les Sims 3 (64 bits et Metal)", "Fixes for The Sims 3 (64-bit and Metal)")).font(.system(size: 12, weight: .medium)).opacity(0.9)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Toggle(isOn: Binding(get: { eng.enabled[fix.id] ?? false }, set: { eng.enabled[fix.id] = $0 })) {
-                        HStack(spacing: 6) {
-                            Text(fix.name).fontWeight(.medium)
-                            if fix.beta { Text(tr("bêta","beta")).font(.caption2).padding(.horizontal,5).background(Color.orange.opacity(0.25)).cornerRadius(4) }
+                Spacer()
+                Button(action: { showingAbout = true }) { Image(systemName: "questionmark.circle").font(.title2) }
+                    .buttonStyle(.plain).help(tr("À propos", "About"))
+            }
+            .foregroundColor(.white).padding(.horizontal, 22).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [blue, Color(red: 0.06, green: 0.43, blue: 0.62)], startPoint: .leading, endPoint: .trailing))
+
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr("CORRECTIFS", "FIXES")).font(.system(size: 10, weight: .bold)).foregroundColor(blue.opacity(0.75)).padding(.horizontal, 12).padding(.bottom, 5)
+                    ForEach(0..<sections.count, id: \.self) { index in
+                        Button(action: { selectedSection = index }) {
+                            HStack(spacing: 10) {
+                                Image(systemName: icons[index]).frame(width: 18)
+                                Text(sections[index]).font(.system(size: 13, weight: selectedSection == index ? .bold : .medium))
+                                Spacer(minLength: 0)
+                            }.padding(.horizontal, 12).padding(.vertical, 10)
+                                .foregroundColor(selectedSection == index ? .white : blue)
+                                .background(selectedSection == index ? blue : Color.clear).cornerRadius(7)
+                        }.buttonStyle(.plain)
+                    }
+                    Spacer()
+                    Button(action: { showLog.toggle() }) {
+                        Label(tr("Journal", "Log"), systemImage: "text.alignleft")
+                            .font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .foregroundColor(blue).background(showLog ? Color.white.opacity(0.8) : Color.clear).cornerRadius(7)
+                    }.buttonStyle(.plain)
+                }
+                .padding(12).frame(width: 170).frame(maxHeight: .infinity, alignment: .top)
+                .background(Color(red: 0.85, green: 0.92, blue: 0.95))
+
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(tr("JEU SÉLECTIONNÉ", "SELECTED GAME")).font(.system(size: 10, weight: .bold)).foregroundColor(blue)
+                        HStack(spacing: 8) {
+                            TextField(tr("Chemin de Sims3Launcher.app", "Path to Sims3Launcher.app"), text: $eng.gamePath).textFieldStyle(.roundedBorder)
+                            Button(tr("Parcourir…", "Browse…")) { pick() }
+                            Button(tr("Détecter", "Detect")) { eng.autodetect() }
                         }
                     }
-                    if !fix.detail.isEmpty {
-                        Text(md(fix.detail)).font(.caption).foregroundColor(.secondary).padding(.leading, 22)
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(sections[selectedSection]).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(blue)
+                            Text(tr("Coche les correctifs à appliquer à ton jeu.", "Select the fixes to apply to your game.")).font(.system(size: 12)).foregroundColor(Color(red: 0.28, green: 0.34, blue: 0.38))
+                        }
+                        Spacer()
                     }
-                }
-            }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8)
-            }.frame(minHeight: 160, maxHeight: .infinity)
-            Divider()
-
-            HStack {
-                Button(action: { eng.apply() }) { Text(tr("Appliquer","Apply")).frame(width:110) }
-                    .buttonStyle(.borderedProminent).disabled(eng.busy || eng.gamePath.isEmpty)
-                Button(action: { eng.revertAll() }) { Text(tr("Tout annuler","Revert all")) }
-                    .disabled(eng.busy || eng.gamePath.isEmpty)
-                Spacer()
-                Button(action: { eng.launchGame() }) { Text(tr("Lancer le jeu ▶","Launch game ▶")).frame(width:130) }
-                    .disabled(eng.busy || eng.gamePath.isEmpty)
-                if eng.busy { ProgressView().scaleEffect(0.6) }
-            }
-
-            Text(tr("Journal","Log")).font(.caption.bold())
-            ScrollView { Text(eng.log).font(.system(.caption, design: .monospaced)).frame(maxWidth:.infinity, alignment:.leading) }
-                .frame(height: 110).background(Color(nsColor: .textBackgroundColor)).cornerRadius(6)
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(FIXES.filter { sectionIndex($0.kind) == selectedSection }) { fix in
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Toggle(isOn: Binding(get: { eng.enabled[fix.id] ?? false }, set: { eng.enabled[fix.id] = $0 })) {
+                                        HStack(spacing: 7) {
+                                            Text(fix.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Color(red: 0.12, green: 0.17, blue: 0.20))
+                                            if fix.beta {
+                                                Text(tr("bêta", "beta")).font(.system(size: 10, weight: .bold)).foregroundColor(Color(red: 0.48, green: 0.27, blue: 0.04))
+                                                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 1, green: 0.91, blue: 0.76)).cornerRadius(4)
+                                            }
+                                        }
+                                    }.toggleStyle(.checkbox)
+                                    if !fix.detail.isEmpty {
+                                        Text(md(fix.detail)).font(.system(size: 12)).foregroundColor(Color(red: 0.30, green: 0.36, blue: 0.40))
+                                            .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12).background(Color.white)
+                                Divider().padding(.leading, 36).background(Color.white)
+                            }
+                            if selectedSection == 1 {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(tr("MOD CONSEILLÉ", "RECOMMENDED MOD"))
+                                        .font(.system(size: 11, weight: .bold)).foregroundColor(blue)
+                                    Link("simler90’s Gameplay Core Mod", destination: URL(string: "https://modthesims.info/d/659969/simler90-s-gameplay-core-mod.html")!)
+                                        .font(.system(size: 14, weight: .semibold))
+                                    Text(tr("Ce mod corrige beaucoup d’erreurs de gameplay et permet un meilleur déroulement de la simulation dans Les Sims 3.", "This mod fixes many gameplay errors and helps The Sims 3 simulation run more smoothly."))
+                                        .font(.system(size: 12)).foregroundColor(Color(red: 0.30, green: 0.36, blue: 0.40))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                                    .background(Color(red: 0.94, green: 0.97, blue: 0.98))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(selectedSection == 1 ? Color(red: 0.94, green: 0.97, blue: 0.98) : Color.white).cornerRadius(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.78, green: 0.85, blue: 0.88)))
+                    if showLog {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(tr("Journal", "Log")).font(.system(size: 12, weight: .bold)).foregroundColor(blue)
+                            ScrollView {
+                                Text(eng.log.isEmpty ? tr("Les opérations apparaîtront ici.", "Activity will appear here.") : eng.log)
+                                    .font(.system(size: 11, design: .monospaced)).foregroundColor(Color(red: 0.25, green: 0.31, blue: 0.34))
+                                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                            }.frame(height: 76).padding(8).background(Color.white).cornerRadius(6)
+                        }
+                    }
+                    HStack(spacing: 10) {
+                        Button(action: { eng.apply() }) { Text(tr("Appliquer les correctifs", "Apply fixes")) }
+                            .buttonStyle(.borderedProminent).tint(blue).controlSize(.large).disabled(eng.busy || eng.gamePath.isEmpty)
+                        Button(tr("Tout annuler", "Revert all")) { eng.revertAll() }.disabled(eng.busy || eng.gamePath.isEmpty)
+                        Spacer(minLength: 8)
+                        if eng.busy { ProgressView().scaleEffect(0.7) }
+                        Button(action: { eng.launchGame() }) { Label(tr("Ouvrir EA app", "Open EA app"), systemImage: "play.fill") }
+                            .buttonStyle(.borderedProminent).tint(green).controlSize(.large).disabled(eng.busy)
+                    }
+                }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Color(red: 0.94, green: 0.97, blue: 0.98))
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(18).frame(width: 560, height: windowHeight)
+        .frame(minWidth: 760, idealWidth: 900, maxWidth: .infinity, minHeight: 520, idealHeight: windowHeight, maxHeight: .infinity)
+        .preferredColorScheme(.light)
         .onAppear { eng.autodetect() }
         .sheet(isPresented: $showingAbout) { AboutView(show: $showingAbout) }
     }
@@ -775,8 +910,8 @@ struct ContentView: View {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         if panel.runModal() == .OK, let u = panel.url {
-            if eng.innerContents(u.path) != nil { eng.gamePath = u.path; eng.L(tr("Jeu sélectionné : ","Game selected: ") + u.path); eng.detectState() }
-            else { eng.L(tr("Ce n'est pas une install TS3 valide : ","Not a valid TS3 install: ") + u.path) }
+            if eng.innerContents(u.path) != nil { eng.gamePath = u.path; eng.L(tr("Jeu sélectionné : ", "Game selected: ") + u.path); eng.detectState() }
+            else { eng.L(tr("Ce n'est pas une install TS3 valide : ", "Not a valid TS3 install: ") + u.path) }
         }
     }
 }
