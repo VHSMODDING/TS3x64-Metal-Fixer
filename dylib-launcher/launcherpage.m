@@ -99,8 +99,15 @@ static void TakeOverLinks(WebView *v) {
 
 #pragma mark - Chargements
 
-extern CFAbsoluteTime gPacksHoldUntil;   // packs.m : liste des extensions en cours d'ouverture
 static void (*gOrigLoadRequest)(id, SEL, NSURLRequest *);
+// Appelé par packs.m quand on quitte la liste des extensions par « Bienvenue ».
+void TS3ShowHomePage(WebView *v) {
+    if (!kPage || !v || !gOrigLoadRequest) return;
+    TakeOverLinks(v);
+    gOrigLoadRequest(v.mainFrame, @selector(loadRequest:), [NSURLRequest requestWithURL:OurPage()]);
+}
+
+extern CFAbsoluteTime gPacksHoldUntil;   // packs.m : liste des extensions en cours d'ouverture
 static void FixLoadRequest(WebFrame *frame, SEL sel, NSURLRequest *req) {
     WebView *v = frame.webView;
     if (frame == v.mainFrame && IsLauncherView(v) && ShouldReplace(req.URL) && CFAbsoluteTimeGetCurrent() < gPacksHoldUntil) {

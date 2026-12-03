@@ -454,14 +454,39 @@ static void RefreshLists(id launcher) {
     if ([launcher respondsToSelector:@selector(updateButtons)])
         ((void (*)(id, SEL))objc_msgSend)(launcher, @selector(updateButtons));
 }
-static void (*gOrigListAction2)(id, SEL, id);
-static void FixListAction2(id self, SEL sel, id sender) {
-    gOrigListAction2(self, sel, sender);
+static void RepressTab(id launcher) {
+    int page = 0;
+    @try { page = [[launcher valueForKey:@"CurrentPage"] intValue]; } @catch (__unused id e) { return; }
+    NSString *sel = page == 1 ? @"buttonPressed_Downloads:" : page == 4 ? @"buttonPressed_Uploads:" : nil;
+    if (!sel || ![launcher respondsToSelector:NSSelectorFromString(sel)]) return;
+    ((void (*)(id, SEL, id))objc_msgSend)(launcher, NSSelectorFromString(sel), nil);
+}
+static void ScheduleRefresh(id self, BOOL repress) {
     __weak id wself = self;
     for (double t = 0.1; t <= 6.0; t += 0.4)
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             id me = wself; if (me && !gTerminating) RefreshLists(me);
         });
+    if (repress)
+        for (double t = 1.0; t <= 4.0; t += 1.5)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                id me = wself; if (me && !gTerminating) RepressTab(me);
+            });
+}
+static int CurrentPage(id launcher) {
+    @try { return [[launcher valueForKey:@"CurrentPage"] intValue]; } @catch (__unused id e) { return -1; }
+}
+static void (*gOrigListAction1)(id, SEL, id);
+static void FixListAction1(id self, SEL sel, id sender) {
+    FixLog(@"ListAction1 (page %d)", CurrentPage(self));
+    gOrigListAction1(self, sel, sender);
+    ScheduleRefresh(self, NO);
+}
+static void (*gOrigListAction2)(id, SEL, id);
+static void FixListAction2(id self, SEL sel, id sender) {
+    FixLog(@"ListAction2 (page %d)", CurrentPage(self));
+    gOrigListAction2(self, sel, sender);
+    ScheduleRefresh(self, YES);
 }
 
 static void InstallLauncherHooks(void) {
@@ -474,7 +499,9 @@ static void InstallLauncherHooks(void) {
                              (IMP)FixListAction3, &gOrigListAction3);
     BOOL d = SwizzleInstance(launcher, @selector(buttonPressed_ListAction2:),
                              (IMP)FixListAction2, &gOrigListAction2);
-    FixLog(@"hook suppression (ListAction2)=%d", d);
+    BOOL e = SwizzleInstance(launcher, @selector(buttonPressed_ListAction1:),
+                             (IMP)FixListAction1, &gOrigListAction1);
+    FixLog(@"hooks listes : ListAction1=%d ListAction2=%d", e, d);
     BOOL b = SwizzleInstance(launcher, @selector(UpdateBusinessLogic:),
                              (IMP)FixUpdateBusinessLogic, &gOrigUpdateBusinessLogic);
     BOOL t = SwizzleClassMethod(objc_getClass("Sims3Util"), @selector(localizedStringForKey:),

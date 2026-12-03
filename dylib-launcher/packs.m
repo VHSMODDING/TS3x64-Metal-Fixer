@@ -202,6 +202,29 @@ static NSString *PacksHTML(NSString *message, BOOL error, NSNumber *force) {
 @end
 
 CFAbsoluteTime gPacksHoldUntil;
+void TS3ShowHomePage(WebView *v);   // launcherpage.m
+
+// « Bienvenue » ne recharge rien si le launcher croit déjà y être : on quitte la liste des extensions nous-mêmes.
+static BOOL gInShow;
+static void (*gOrigWelcome)(id, SEL, id);
+static void FixWelcome(id self, SEL sel, id sender) {
+    gOrigWelcome(self, sel, sender);
+    if (gInShow) return;   // appel venant de l'ouverture de la liste
+    gPacksHoldUntil = 0;
+    for (NSWindow *w in NSApp.windows) {
+        WebView *v = FindLauncherWebView(w.contentView);
+        NSURL *cur = v.mainFrame.dataSource.request.URL;
+        if (v && [cur.absoluteString isEqualToString:@"about:blank"]) { PacksLog(@"retour à l'accueil"); TS3ShowHomePage(v); }
+    }
+}
+static void HookWelcome(id launcher) {
+    static BOOL done; if (done || !launcher) return;
+    Method m = class_getInstanceMethod([launcher class], NSSelectorFromString(@"buttonPressed_Welcome:"));
+    if (!m) return;
+    done = YES;
+    gOrigWelcome = (void *)method_getImplementation(m);
+    method_setImplementation(m, (IMP)FixWelcome);
+}
 
 @implementation TS3PacksController {
     TS3PacksPolicy *_policy;
@@ -231,7 +254,9 @@ CFAbsoluteTime gPacksHoldUntil;
     if (launcher && [launcher respondsToSelector:welcome]) {
         id btn = nil;
         @try { btn = [launcher valueForKey:@"ButtonWelcome"]; } @catch (__unused id e) {}
+        gInShow = YES;
         ((void (*)(id, SEL, id))objc_msgSend)(launcher, welcome, btn);
+        gInShow = NO;
     }
     for (NSWindow *w in NSApp.windows) { WebView *v = FindLauncherWebView(w.contentView); if (v) { self.webView = v; break; } }
     if (!self.webView) { PacksLog(@"panneau central introuvable"); return; }
@@ -388,6 +413,7 @@ static void AddButtonToWindow(NSWindow *w) {
     CGFloat pitch = fabs(NSMinY(above.frame) - NSMinY(r));
     CGFloat step = parent.isFlipped ? pitch : -pitch;
     gLauncherObj = ((NSControl *)last).target;
+    HookWelcome(gLauncherObj);
     PacksLog(@"modèle %@ cadre %@ pas %.0f action=%@ cible=%@", last.class, NSStringFromRect(r), pitch,
              NSStringFromSelector(((NSControl *)last).action), [((NSControl *)last).target class]);
 
