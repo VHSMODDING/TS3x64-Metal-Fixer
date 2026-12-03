@@ -56,7 +56,7 @@ If you experience crashes, graphical glitches, performance issues or unexpected 
 - **Red pools fix** corrects the red/pink appearance of pool water.
 - **Pink flash fix** (beta) patches the affected shader.
 - **Flickering frosted windows** stops community building ("rabbit hole") windows from flickering in winter. The frosted-glass shaders are drawn opaque (frosted glass is already 95% opaque), which removes the order-dependent transparency blending that flickers on Metal. Frost and snow stay visible.
-- **Blue sunlight reflections** removes the blue tint that sunlight reflections show indoors and sometimes outdoors. The reflection cube maps (`SpecularLightProbe` family, about 3,360 reads in 3,355 shaders) are read as neutral grey instead of their blue-tinted colour, so reflections keep their brightness but lose their colour. Requires **Flickering frosted windows**, because both patch some of the same shaders.
+- **Bluish lighting and reflections** removes the blue tint of the lighting, indoors and sometimes outdoors. Reflection cube maps are read as neutral grey; the sky ambient light (`DiffuseLightProbe`) keeps 20% of its colour and the lots' light maps (`LightMap`, `LightBasisMap0-3`) keep 15%, the rest becoming a slightly warm white. Requires **Flickering frosted windows** and **Red pools fix**, because they patch some of the same shaders.
 
 Shader fixes are applied only when the existing bytes match the expected game version; otherwise the file is left untouched.
 

@@ -1,6 +1,19 @@
+## TS3 Mac Fixer 1.5.1
+
+- New launcher features (with **Launcher repair**):
+  - **Enable SP and EP selection** option: an **Extensions** button in the launcher lists your expansion and stuff packs inside the launcher window; untick a pack to disable it (moved to `The Sims 3 Packs/DisabledExtensions`), tick it to bring it back. Turning it on also installs **Launcher repair**; **Revert all** puts every pack back.
+  - **Support me** button below **Installed Content**.
+  - New launcher home page with a weekly poll and community links, replacing the dead EA page.
+  - The **Version** label is moved up so it no longer overlaps the buttons.
+- Fixed: in the launcher, deleted downloads and uploads now disappear from the list right away.
+- Fixed: the **Bluish lighting** fix could fail (red X) when applied again together with **Flickering frosted windows** and **Red pools fix**; the fixes are now applied in the right order and work together.
+- Fixed: walls and indoor lighting still looked blue; the lots' baked lighting (light maps and light basis maps) is now neutralised too.
+- The log opens when you click **Apply**, and ends with a green **Done** or a red **Failed** mark.
+- Existing users: open the app and click **Apply** to update the launcher; macOS asks again for access to Documents the next time the launcher starts.
+
 ## TS3 Mac Fixer 1.5.0
 
-- New: **Blue sunlight reflections** fix, on by default. Sunlight reflections no longer show a blue tint indoors and outdoors: the reflection cube maps are read as neutral grey, keeping their brightness. Reflections lose their colour (a red wall no longer reflects red). Requires **Flickering frosted windows**; **Revert all** removes it.
+- New: **Bluish lighting and reflections** fix, on by default. Removes the blue tint of the game's lighting, indoors and outdoors: reflections are neutral grey, and the sky ambient light and the lots' precomputed lighting (light maps) are brought back to a natural, slightly warm white. A cream wallpaper now looks cream instead of light blue. Requires **Flickering frosted windows** and **Red pools fix**; **Revert all** removes it.
 - New interface for TS3 Mac Fixer, for better readability.
 
 ## TS3 Mac Fixer 1.4.2

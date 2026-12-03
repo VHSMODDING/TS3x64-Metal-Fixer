@@ -442,6 +442,28 @@ static BOOL SwizzleClassMethod(Class cls, SEL sel, IMP repl, void *origOut) {
     return YES;
 }
 
+#pragma mark - 4) Liste non rafraîchie après une suppression
+
+// Sur macOS récent, « Supprimer » efface bien les fichiers mais la liste ne se redessine pas.
+static void ReloadTables(NSView *v) {
+    if ([v isKindOfClass:NSTableView.class]) { [(NSTableView *)v reloadData]; [v setNeedsDisplay:YES]; }
+    for (NSView *s in v.subviews) ReloadTables(s);
+}
+static void RefreshLists(id launcher) {
+    for (NSWindow *w in NSApp.windows) ReloadTables(w.contentView);
+    if ([launcher respondsToSelector:@selector(updateButtons)])
+        ((void (*)(id, SEL))objc_msgSend)(launcher, @selector(updateButtons));
+}
+static void (*gOrigListAction2)(id, SEL, id);
+static void FixListAction2(id self, SEL sel, id sender) {
+    gOrigListAction2(self, sel, sender);
+    __weak id wself = self;
+    for (double t = 0.1; t <= 6.0; t += 0.4)
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            id me = wself; if (me && !gTerminating) RefreshLists(me);
+        });
+}
+
 static void InstallLauncherHooks(void) {
     static BOOL done;
     if (done) return;
@@ -450,6 +472,9 @@ static void InstallLauncherHooks(void) {
     done = YES;
     BOOL a = SwizzleInstance(launcher, @selector(buttonPressed_ListAction3:),
                              (IMP)FixListAction3, &gOrigListAction3);
+    BOOL d = SwizzleInstance(launcher, @selector(buttonPressed_ListAction2:),
+                             (IMP)FixListAction2, &gOrigListAction2);
+    FixLog(@"hook suppression (ListAction2)=%d", d);
     BOOL b = SwizzleInstance(launcher, @selector(UpdateBusinessLogic:),
                              (IMP)FixUpdateBusinessLogic, &gOrigUpdateBusinessLogic);
     BOOL t = SwizzleClassMethod(objc_getClass("Sims3Util"), @selector(localizedStringForKey:),

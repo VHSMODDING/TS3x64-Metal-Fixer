@@ -40,11 +40,12 @@ let FIXES: [Fix] = [
     Fix(id: "redpool", name: tr("Correction piscines rouges","Red pools fix"), detail: "", kind: .shader),
     Fix(id: "redflash", name: tr("Correction flash rose","Pink flash fix"), detail: "", kind: .shader),
     Fix(id: "frostwindows", name: tr("Vitres givrées qui clignotent","Flickering frosted windows"), detail: tr("En hiver, les fenêtres des bâtiments communautaires ne clignotent plus.","In winter, community building windows no longer flicker."), kind: .shader),
-    Fix(id: "sunreflect", name: tr("Reflets bleus du soleil","Blue sunlight reflections"), detail: tr("Reflets neutres au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que le correctif « Vitres givrées » soit aussi actif.","Neutral reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} fix to be active too."), kind: .shader),
+    Fix(id: "sunreflect", name: tr("Éclairage et reflets bleutés","Bluish lighting and reflections"), detail: tr("Lumière et reflets de couleur naturelle au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que les correctifs « Vitres givrées » et « Correction piscines rouges » soient aussi actifs.","Natural-coloured light and reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools fix\u{201D} fixes to be active too."), kind: .shader),
     Fix(id: "gfxrules", name: tr("Optimisation des paramètres graphiques conseillés pour Apple Silicon","Recommended graphics settings for Apple Silicon"), detail: "", kind: .config),
     Fix(id: "nobloom", name: tr("Supprimer l'effet bloom (halo lumineux)","Remove bloom (glow) effect"), detail: tr("Image moins voilée. Retire aussi le halo des lampes et des phares, et la brume de chaleur en Égypte.","Less washed-out image. Also removes the glow of lamps and headlights, and the heat haze in Egypt."), kind: .config),
     Fix(id: "perfini", name: tr("Réglages de performance conseillés pour Apple Silicon","Recommended performance settings for Apple Silicon"), detail: tr("Plus de temps de calcul pour les Sims, les chargements et les textures, mémoire de ressources ~4 Go.","More processing time for Sims, loading and textures; ~4 GB resource memory."), kind: .config),
     Fix(id: "launcherfix", name: tr("Réparation du lanceur","Launcher repair"), detail: "", kind: .launcher),
+    Fix(id: "packselect", name: tr("Activer la sélection des SP et EP","Enable EP and SP selection"), detail: tr("Ajoute un bouton « Extensions » au lanceur pour choisir les packs à charger. Installe aussi « Réparation du lanceur ».","Adds a \u{201C}Packs\u{201D} button to the launcher to choose which packs load. Also installs \u{201C}Launcher repair\u{201D}."), kind: .launcher),
 ]
 
 // MARK: - Moteur
@@ -54,8 +55,16 @@ final class Engine: ObservableObject {
     @Published var log: String = ""
     @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "launcherfix": true]
     @Published var busy = false
+    @Published var result: Bool? = nil   // fin de la dernière opération : true = OK, false = échec
 
     var bundleRes: String { Bundle.main.resourcePath ?? "" }
+    func bundledLibrary(_ name: String) -> String {
+        if let frameworks = Bundle.main.privateFrameworksPath {
+            let path = (frameworks as NSString).appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: path) { return path }
+        }
+        return (bundleRes as NSString).appendingPathComponent(name)
+    }
     var supportDir: String {
         let d = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/TS3MacFixes")
         try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
@@ -119,7 +128,8 @@ final class Engine: ObservableObject {
             }
         }
         let lf = launcherFixInstalled()
-        DispatchQueue.main.async { self.enabled["launcherfix"] = lf }
+        let ps = FileManager.default.fileExists(atPath: packSelectFlag)
+        DispatchQueue.main.async { self.enabled["launcherfix"] = lf; self.enabled["packselect"] = ps }
         // état du dossier Mods
         if let root = userDataRoot() {
             let mods = (root as NSString).appendingPathComponent("Mods")
@@ -319,7 +329,7 @@ final class Engine: ObservableObject {
     func applyNative(_ contents: String) -> Bool {
         let fm = FileManager.default
         let macos = (contents as NSString).appendingPathComponent("MacOS")
-        let dylibSrc = (bundleRes as NSString).appendingPathComponent("libts3fix.dylib")
+        let dylibSrc = bundledLibrary("libts3fix.dylib")
         let dylibDst = (macos as NSString).appendingPathComponent("libts3fix.dylib")
         let bin = (macos as NSString).appendingPathComponent("The Sims 3")
         let ent = (bundleRes as NSString).appendingPathComponent("entitlements.plist")
@@ -368,6 +378,34 @@ final class Engine: ObservableObject {
     // MARK: Lanceur (Sims3Launcher.app) : correctifs du launcher d'EA
 
     // Le chemin choisi peut être Sims3Launcher.app ou le The Sims 3.app qu'il contient.
+    // Sélection des packs : le module du lanceur ne s'affiche que si ce fichier témoin existe.
+    var packSelectFlag: String { (supportDir as NSString).appendingPathComponent("packselect.on") }
+    // Remet dans « The Sims 3 Packs » tout pack rangé dans DisabledExtensions.
+    func restoreDisabledPacks() -> Bool {
+        guard let app = launcherApp(gamePath) else { return true }
+        let fm = FileManager.default
+        let packs = ((app as NSString).deletingLastPathComponent as NSString).appendingPathComponent("The Sims 3 Packs")
+        let off = (packs as NSString).appendingPathComponent("DisabledExtensions")
+        guard let items = try? fm.contentsOfDirectory(atPath: off) else { return true }
+        var ok = true
+        for name in items where name.count == 4 && (name.hasPrefix("EP") || name.hasPrefix("SP")) {
+            let dst = (packs as NSString).appendingPathComponent(name)
+            if fm.fileExists(atPath: dst) { L(tr("\(name) existe en double, laissé dans DisabledExtensions.", "\(name) exists twice; left in DisabledExtensions.")); ok = false; continue }
+            do { try fm.moveItem(atPath: (off as NSString).appendingPathComponent(name), toPath: dst); L(tr("Pack \(name) réactivé.", "Pack \(name) enabled again.")) }
+            catch { L(tr("Réactivation \(name) : \(error.localizedDescription)", "Enabling \(name): \(error.localizedDescription)")); ok = false }
+        }
+        if (try? fm.contentsOfDirectory(atPath: off))?.isEmpty == true { try? fm.removeItem(atPath: off) }
+        return ok
+    }
+    func applyPackSelect(install: Bool) -> Bool {
+        let fm = FileManager.default
+        if install {
+            if fm.createFile(atPath: packSelectFlag, contents: Data()) { L(tr("Sélection des SP et EP activée dans le lanceur.", "EP and SP selection enabled in the launcher.")); return true }
+            L(tr("Impossible d'activer la sélection des packs.", "Could not enable pack selection.")); return false
+        }
+        if fm.fileExists(atPath: packSelectFlag) { try? fm.removeItem(atPath: packSelectFlag); L(tr("Sélection des SP et EP désactivée.", "EP and SP selection disabled.")) }
+        return restoreDisabledPacks()
+    }
     func launcherApp(_ picked: String) -> String? {
         let fm = FileManager.default
         func isLauncher(_ app: String) -> Bool {
@@ -400,7 +438,7 @@ final class Engine: ObservableObject {
         guard let app = launcherApp(gamePath), let bin = launcherBinary(app) else {
             if install { L(tr("Sims3Launcher.app introuvable : correctif du lanceur ignoré.",
                               "Sims3Launcher.app not found; launcher fix skipped.")) }
-            return false
+            return !install
         }
         let macos = (bin as NSString).deletingLastPathComponent
         let dylibDst = (macos as NSString).appendingPathComponent("libts3launcherfix.dylib")
@@ -424,7 +462,7 @@ final class Engine: ObservableObject {
             return true
         }
 
-        let dylibSrc = (bundleRes as NSString).appendingPathComponent("libts3launcherfix.dylib")
+        let dylibSrc = bundledLibrary("libts3launcherfix.dylib")
         let ent = (bundleRes as NSString).appendingPathComponent("entitlements.plist")
         guard fm.fileExists(atPath: dylibSrc) else {
             L(tr("dylib du lanceur absente du bundle.", "Launcher dylib missing from the app bundle.")); return false
@@ -468,7 +506,7 @@ final class Engine: ObservableObject {
 
     func applyOverride(_ id: String, install: Bool) -> Bool {
         guard let file = overrideFiles[id] else { return false }
-        guard let overrides = userOverrides() else { L(tr("Dossier Mods introuvable (lance le jeu une fois ?).", "Mods folder not found (launch the game once first).")); return false }
+        guard let overrides = userOverrides() else { if !install { return true }; L(tr("Dossier Mods introuvable (lance le jeu une fois ?).", "Mods folder not found (launch the game once first).")); return false }
         let fm = FileManager.default
         let dst = (overrides as NSString).appendingPathComponent(file)
         let legacy = id == "oceaninsect" ? userMods().map { ($0 as NSString).appendingPathComponent(file) } : nil
@@ -509,7 +547,7 @@ final class Engine: ObservableObject {
 
     func applyPackage(_ id: String, install: Bool) -> Bool {
         guard let file = packageFiles[id] else { return false }
-        guard let mods = userMods() else { L(tr("Dossier Mods introuvable (lance le jeu une fois ?).", "Mods folder not found (launch the game once first).")); return false }
+        guard let mods = userMods() else { if !install { return true }; L(tr("Dossier Mods introuvable (lance le jeu une fois ?).", "Mods folder not found (launch the game once first).")); return false }
         let dst = (mods as NSString).appendingPathComponent(file)
         if !install {
             if FileManager.default.fileExists(atPath: dst) { try? FileManager.default.removeItem(atPath: dst); L(tr("Package retiré : \(file)", "Package removed: \(file)")) }
@@ -569,6 +607,12 @@ final class Engine: ObservableObject {
             out.append((off, Array(b[at..<at+len]), Array(b[at+len..<at+2*len]))); at += 2*len
         }
         return at == b.count ? out : nil
+    }
+    // Retire sunreflect seulement s'il est réellement posé (sinon ses plages communes avec frostwindows paraissent « incompatibles »).
+    func removeSunReflect(_ contents: String) -> Bool {
+        guard let r = shaderRanges("sunreflect"), let data = FileManager.default.contents(atPath: shaderPath(contents)),
+              checkShader(data, r, install: false) == .needsApply else { return true }
+        return patchShader(contents, "sunreflect", install: false)
     }
     func shaderPath(_ contents: String) -> String {
         (contents as NSString).appendingPathComponent("Resources/Shaders_metal.precomp")
@@ -662,27 +706,38 @@ final class Engine: ObservableObject {
 
     func apply() {
         guard !gamePath.isEmpty, let contents = innerContents(gamePath) else { L(tr("Chemin du jeu invalide.", "Invalid game path.")); return }
-        busy = true
+        busy = true; result = nil
         DispatchQueue.global().async {
+            var ok = true
             let anyNative = self.nativeIds.contains { self.enabled[$0] ?? false }
-            if anyNative { _ = self.applyNative(contents) }
+            if anyNative { ok = self.applyNative(contents) && ok }
             else { self.revertNative(contents) } // aucun natif coché => on nettoie le natif
             let anyPkg = self.packageFiles.keys.contains { self.enabled[$0] ?? false }
             let anyOvr = self.overrideFiles.keys.contains { self.enabled[$0] ?? false }
             let modsReady = !(anyPkg || anyOvr) || self.ensureModsSetup()
-            for id in self.packageFiles.keys where modsReady || !(self.enabled[id] ?? false) { _ = self.applyPackage(id, install: self.enabled[id] ?? false) }
-            for id in self.overrideFiles.keys where modsReady || !(self.enabled[id] ?? false) { _ = self.applyOverride(id, install: self.enabled[id] ?? false) }
+            if !modsReady { ok = false }
+            for id in self.packageFiles.keys where modsReady || !(self.enabled[id] ?? false) { ok = self.applyPackage(id, install: self.enabled[id] ?? false) && ok }
+            for id in self.overrideFiles.keys where modsReady || !(self.enabled[id] ?? false) { ok = self.applyOverride(id, install: self.enabled[id] ?? false) && ok }
             // sunreflect s'applique par-dessus frostwindows (plages communes) : retiré avant, posé après.
-            let sunOn = (self.enabled["sunreflect"] ?? false) && (self.enabled["frostwindows"] ?? false)
-            if (self.enabled["sunreflect"] ?? false) && !sunOn { self.L(tr("Reflets du soleil : nécessite « Vitres givrées », non appliqué.", "Sunlight reflections: requires \u{201C}Flickering frosted windows\u{201D}; not applied.")) }
-            if !sunOn { _ = self.patchShader(contents, "sunreflect", install: false) }
-            for id in ["redpool","redflash","frostwindows"] { _ = self.patchShader(contents, id, install: self.enabled[id] ?? false) }
-            if sunOn { _ = self.patchShader(contents, "sunreflect", install: true) }
-            for c in self.configPatches { _ = self.patchConfig(contents, c.json, install: self.enabled[c.id] ?? false) }
-            _ = self.applyLauncherFix(install: self.enabled["launcherfix"] ?? false)
+            // Il partage des octets avec frostwindows et redpool : toujours retiré d'abord, reposé à la fin.
+            let sunOn = (self.enabled["sunreflect"] ?? false) && (self.enabled["frostwindows"] ?? false) && (self.enabled["redpool"] ?? false)
+            if (self.enabled["sunreflect"] ?? false) && !sunOn { self.L(tr("Éclairage bleuté : nécessite « Vitres givrées » et « Correction piscines rouges », non appliqué.", "Bluish lighting: requires \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools fix\u{201D}; not applied.")); ok = false }
+            ok = self.removeSunReflect(contents) && ok
+            for id in ["redpool","redflash","frostwindows"] { ok = self.patchShader(contents, id, install: self.enabled[id] ?? false) && ok }
+            if sunOn { ok = self.patchShader(contents, "sunreflect", install: true) && ok }
+            for c in self.configPatches { ok = self.patchConfig(contents, c.json, install: self.enabled[c.id] ?? false) && ok }
+            // La sélection des SP et EP vit dans la bibliothèque du lanceur : elle installe aussi « Réparation du lanceur ».
+            let packOn = self.enabled["packselect"] ?? false
+            if packOn && !(self.enabled["launcherfix"] ?? false) {
+                self.L(tr("Sélection des SP et EP : « Réparation du lanceur » est installée aussi.", "EP and SP selection: \u{201C}Launcher repair\u{201D} is installed too."))
+                DispatchQueue.main.async { self.enabled["launcherfix"] = true }
+            }
+            ok = self.applyLauncherFix(install: (self.enabled["launcherfix"] ?? false) || packOn) && ok
+            ok = self.applyPackSelect(install: packOn) && ok
             self.clearCaches()
-            self.L(tr("Terminé. Relance le jeu pour voir les changements.", "Done. Restart the game to see the changes."))
-            DispatchQueue.main.async { self.busy = false }
+            self.L(ok ? tr("Terminé. Relance le jeu pour voir les changements.", "Done. Restart the game to see the changes.")
+                      : tr("Échec : au moins un correctif n'a pas pu être appliqué (voir ci-dessus).", "Failed: at least one fix could not be applied (see above)."))
+            let r = ok; DispatchQueue.main.async { self.busy = false; self.result = r }
         }
     }
 
@@ -717,17 +772,21 @@ final class Engine: ObservableObject {
 
     func revertAll() {
         guard !gamePath.isEmpty, let contents = innerContents(gamePath) else { L(tr("Chemin du jeu invalide.", "Invalid game path.")); return }
-        busy = true
+        busy = true; result = nil
         DispatchQueue.global().async {
+            var ok = true
             self.revertNative(contents)
-            for id in self.packageFiles.keys { _ = self.applyPackage(id, install: false) }
-            for id in self.overrideFiles.keys { _ = self.applyOverride(id, install: false) }
-            for id in ["sunreflect","frostwindows","redflash","redpool"] { _ = self.patchShader(contents, id, install: false) }
-            for c in self.configPatches { _ = self.patchConfig(contents, c.json, install: false) }
-            _ = self.applyLauncherFix(install: false)
+            for id in self.packageFiles.keys { ok = self.applyPackage(id, install: false) && ok }
+            for id in self.overrideFiles.keys { ok = self.applyOverride(id, install: false) && ok }
+            ok = self.removeSunReflect(contents) && ok
+            for id in ["frostwindows","redflash","redpool"] { ok = self.patchShader(contents, id, install: false) && ok }
+            for c in self.configPatches { ok = self.patchConfig(contents, c.json, install: false) && ok }
+            ok = self.applyLauncherFix(install: false) && ok
+            ok = self.applyPackSelect(install: false) && ok
             self.clearCaches()
-            self.L(tr("Tout est revenu à l'origine.", "Everything has been restored to its original state."))
-            DispatchQueue.main.async { self.busy = false }
+            self.L(ok ? tr("Tout est revenu à l'origine.", "Everything has been restored to its original state.")
+                      : tr("Échec : au moins un élément n'a pas pu être remis à l'origine (voir ci-dessus).", "Failed: at least one item could not be restored (see above)."))
+            let r = ok; DispatchQueue.main.async { self.busy = false; self.result = r }
         }
     }
 }
@@ -899,11 +958,16 @@ struct ContentView: View {
                         }
                     }
                     HStack(spacing: 10) {
-                        Button(action: { eng.apply() }) { Text(tr("Appliquer les correctifs", "Apply fixes")) }
+                        Button(action: { showLog = true; eng.apply() }) { Text(tr("Appliquer les correctifs", "Apply fixes")) }
                             .buttonStyle(.borderedProminent).tint(blue).controlSize(.large).disabled(eng.busy || eng.gamePath.isEmpty)
-                        Button(tr("Tout annuler", "Revert all")) { eng.revertAll() }.disabled(eng.busy || eng.gamePath.isEmpty)
+                        Button(tr("Tout annuler", "Revert all")) { showLog = true; eng.revertAll() }.disabled(eng.busy || eng.gamePath.isEmpty)
                         Spacer(minLength: 8)
                         if eng.busy { ProgressView().scaleEffect(0.7) }
+                        else if let ok = eng.result {
+                            Label(ok ? tr("Terminé", "Done") : tr("Échec, voir le journal", "Failed, see log"),
+                                  systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .font(.system(size: 13, weight: .semibold)).foregroundColor(ok ? .green : .red)
+                        }
                         Button(action: { eng.launchGame() }) { Label(tr("Ouvrir EA app", "Open EA app"), systemImage: "play.fill") }
                             .buttonStyle(.borderedProminent).tint(green).controlSize(.large).disabled(eng.busy)
                     }
