@@ -444,6 +444,38 @@ static BOOL SwizzleClassMethod(Class cls, SEL sel, IMP repl, void *origOut) {
 
 #pragma mark - 4) Liste non rafraîchie après une suppression
 
+// Le launcher déclare removeItemWithKey: avec un entier, mais lui transmet par
+// endroits un NSNumber (voire les 32 bits de son pointeur). La ligne reste donc
+// dans ItemContainer alors que le fichier a bien été supprimé.
+static __thread BOOL gInsideDelete;
+static __thread BOOL gHaveDeleteKey;
+static __thread unsigned int gDeleteKey;
+static unsigned int (*gOrigItemKey)(id, SEL);
+static void (*gOrigRemoveKey)(id, SEL, unsigned int);
+static void (*gOrigPerformOnMain)(id, SEL, SEL, id, BOOL);
+
+static unsigned int FixItemKey(id item, SEL sel) {
+    unsigned int key = gOrigItemKey(item, sel);
+    if (gInsideDelete) { gDeleteKey = key; gHaveDeleteKey = YES; }
+    return key;
+}
+static void FixRemoveKey(id container, SEL sel, unsigned int key) {
+    if (gInsideDelete && gHaveDeleteKey) {
+        key = gDeleteKey;
+        gHaveDeleteKey = NO;
+    }
+    gOrigRemoveKey(container, sel, key);
+}
+static void RemoveKeyFromNumber(id container, SEL sel, id number) {
+    if (![number isKindOfClass:NSNumber.class]) return;
+    gOrigRemoveKey(container, NSSelectorFromString(@"removeItemWithKey:"), [number unsignedIntValue]);
+}
+static void FixPerformOnMain(id container, SEL sel, SEL action, id object, BOOL wait) {
+    if (action == NSSelectorFromString(@"removeItemWithKey:") && [object isKindOfClass:NSNumber.class])
+        action = NSSelectorFromString(@"ts3_removeItemWithNumber:");
+    gOrigPerformOnMain(container, sel, action, object, wait);
+}
+
 // Sur macOS récent, « Supprimer » efface bien les fichiers mais la liste ne se redessine pas.
 static void ReloadTables(NSView *v) {
     if ([v isKindOfClass:NSTableView.class]) { [(NSTableView *)v reloadData]; [v setNeedsDisplay:YES]; }
@@ -485,7 +517,10 @@ static void FixListAction1(id self, SEL sel, id sender) {
 static void (*gOrigListAction2)(id, SEL, id);
 static void FixListAction2(id self, SEL sel, id sender) {
     FixLog(@"ListAction2 (page %d)", CurrentPage(self));
-    gOrigListAction2(self, sel, sender);
+    gInsideDelete = YES;
+    gHaveDeleteKey = NO;
+    @try { gOrigListAction2(self, sel, sender); }
+    @finally { gInsideDelete = NO; gHaveDeleteKey = NO; }
     ScheduleRefresh(self, YES);
 }
 
@@ -495,6 +530,18 @@ static void InstallLauncherHooks(void) {
     Class launcher = objc_getClass("SIMS3Launcher");
     if (!launcher) return;
     done = YES;
+    Class item = objc_getClass("Item");
+    Class container = objc_getClass("ItemContainer");
+    BOOL keyHook = SwizzleInstance(item, NSSelectorFromString(@"nKey"), (IMP)FixItemKey, &gOrigItemKey);
+    BOOL removeHook = keyHook && SwizzleInstance(container, NSSelectorFromString(@"removeItemWithKey:"), (IMP)FixRemoveKey, &gOrigRemoveKey);
+    BOOL asyncHook = NO;
+    SEL perform = @selector(performSelectorOnMainThread:withObject:waitUntilDone:);
+    Method inherited = container ? class_getInstanceMethod(container, perform) : NULL;
+    if (removeHook && inherited && class_addMethod(container, NSSelectorFromString(@"ts3_removeItemWithNumber:"), (IMP)RemoveKeyFromNumber, "v@:@")) {
+        gOrigPerformOnMain = (void *)method_getImplementation(inherited);
+        asyncHook = class_addMethod(container, perform, (IMP)FixPerformOnMain, method_getTypeEncoding(inherited));
+    }
+    FixLog(@"correction clés de suppression : lecture=%d retrait=%d rappel=%d", keyHook, removeHook, asyncHook);
     BOOL a = SwizzleInstance(launcher, @selector(buttonPressed_ListAction3:),
                              (IMP)FixListAction3, &gOrigListAction3);
     BOOL d = SwizzleInstance(launcher, @selector(buttonPressed_ListAction2:),
