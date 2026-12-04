@@ -1,3 +1,7 @@
 .DS_Store
 dist/
 dylib-launcher/page_url.h
+
+# Fichiers locaux conservés hors du dépôt public
+/TS3 Mac Fixer.xcodeproj/
+/Description Nexus Mods*.txt
