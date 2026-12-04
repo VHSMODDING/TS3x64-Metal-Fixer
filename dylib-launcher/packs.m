@@ -104,6 +104,7 @@ static NSString *MovePack(NSString *code, BOOL enable) {
 // ces adresses (puis passe la main au délégué d'origine pour tout le reste).
 
 static __weak id gLauncherObj;          // instance SIMS3Launcher (cible des boutons du menu)
+id TS3LauncherObject(void) { return gLauncherObj; }
 
 static WebView *FindLauncherWebView(NSView *v) {
     if ([NSStringFromClass(v.class) isEqualToString:@"launcherWebView"]) return (WebView *)v;

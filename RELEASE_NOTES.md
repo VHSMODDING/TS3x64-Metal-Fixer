@@ -1,3 +1,9 @@
+## TS3 Mac Fixer 1.5.2
+
+- **Bluish lighting and reflections** improved: even less blue in the sky light and the lots' baked lighting, and the light coming in through windows is about 20% brighter. If the fix is already installed, open the app and click **Apply**: the previous version is replaced automatically.
+- The app now detects the shader fixes correctly when the lighting fix is installed.
+- **Launcher repair** now opens game screenshots and exported Sims3Pack files in the right folders, and downloads Mac Exchange creations directly into the game’s Downloads folder. Reapply the launcher repair to update an existing installation.
+
 ## TS3 Mac Fixer 1.5.1
 
 - New launcher features (with **Launcher repair**):

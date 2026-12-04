@@ -113,12 +113,21 @@ final class Engine: ObservableObject {
                 DispatchQueue.main.async { self.enabled[id] = on }
             }
         }
-        if let data = fm.contents(atPath: shaderPath(c)) {
-            for id in ["redpool","redflash","frostwindows","sunreflect"] {
+        if var data = fm.contents(atPath: shaderPath(c)) {
+            // L'éclairage (nouvelle ou ancienne version) recouvre des octets des autres correctifs :
+            // on le retire en mémoire avant de tester ceux-ci.
+            var sunOn = false
+            for sid in ["sunreflect", "sunreflect_old"] {
+                guard let r = shaderRanges(sid), checkShader(data, r, install: false) == .needsApply else { continue }
+                sunOn = true
+                for (off, f, _) in r { data.replaceSubrange(off..<off+f.count, with: f) }
+            }
+            for id in ["redpool","redflash","frostwindows"] {
                 var on = false
                 if let r = shaderRanges(id) { on = (checkShader(data, r, install: true) == .already) }
                 let v = on; DispatchQueue.main.async { self.enabled[id] = v }
             }
+            let sv = sunOn; DispatchQueue.main.async { self.enabled["sunreflect"] = sv }
         }
         for cfg in configPatches {
             if let cp = configPatch(cfg.json),
@@ -574,6 +583,7 @@ final class Engine: ObservableObject {
     }
     func shaderRanges(_ id: String) -> [(Int,[UInt8],[UInt8])]? {
         if id == "sunreflect" { return binaryShaderRanges("sun_reflect_patch.bin") }
+        if id == "sunreflect_old" { return binaryShaderRanges("sun_reflect_patch_old.bin") }   // version 1.5.0/1.5.1
         let patchFiles = ["shader_patches.json", "hdr_tonemap_patch.json"]
         var entry: [String:Any]?
         for file in patchFiles {
@@ -610,9 +620,13 @@ final class Engine: ObservableObject {
     }
     // Retire sunreflect seulement s'il est réellement posé (sinon ses plages communes avec frostwindows paraissent « incompatibles »).
     func removeSunReflect(_ contents: String) -> Bool {
-        guard let r = shaderRanges("sunreflect"), let data = FileManager.default.contents(atPath: shaderPath(contents)),
-              checkShader(data, r, install: false) == .needsApply else { return true }
-        return patchShader(contents, "sunreflect", install: false)
+        var ok = true
+        for id in ["sunreflect", "sunreflect_old"] {   // l'ancienne version (1.5.0/1.5.1) est retirée aussi, pour passer à la nouvelle
+            guard let r = shaderRanges(id), let data = FileManager.default.contents(atPath: shaderPath(contents)),
+                  checkShader(data, r, install: false) == .needsApply else { continue }
+            ok = patchShader(contents, id, install: false) && ok
+        }
+        return ok
     }
     func shaderPath(_ contents: String) -> String {
         (contents as NSString).appendingPathComponent("Resources/Shaders_metal.precomp")
