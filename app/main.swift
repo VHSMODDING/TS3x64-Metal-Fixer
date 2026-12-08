@@ -33,12 +33,12 @@ let FIXES: [Fix] = [
     Fix(id: "windowlight", name: tr("Intérieurs moins sombres", "Brighter interiors"), detail: tr("Renforce la lumière entrant par les fenêtres, y compris les fenêtres téléchargées utilisant une source lumineuse compatible. Intensité adaptée à la taille.", "Increases window light, including downloaded windows using a compatible light source. Adjusted to window size."), kind: .native),
     Fix(id: "terrainpaint", name: tr("Peinture du terrain qui disparaît","Disappearing terrain paint"), detail: tr("La peinture du lot reste affichée après chaque coup de pinceau.","Lot paint stays visible after each brush stroke."), kind: .native),
     Fix(id: "snowwalls", name: tr("Murs troués par les routes enneigées","Walls holed by snowy roads"), detail: tr("En hiver, les murs ne laissent plus voir la route derrière eux.","In winter, walls no longer show the road behind them."), kind: .native),
+    Fix(id: "redflashlots", name: tr("Flash rouge sur les gros lots","Red flashing lots fix"), detail: tr("Plus de grands triangles rouges sur l'écran quand on dézoome sur un lot chargé en objets.","No more large red triangles across the screen when zooming out on lots with many objects."), kind: .native),
     Fix(id: "oceaninsect", name: tr("Clic océan + insectes","Ocean + insects clicking"), detail: tr("Rend l'océan, les insectes et les collectibles cliquables.","Makes the ocean, insects and collectibles clickable."), kind: .override_),
     Fix(id: "smoothpatch", name: "Smooth Patch", detail: tr("Jeu plus fluide ([LazyDuchess](https://modthesims.info/m/10124945)).","Smoother gameplay ([LazyDuchess](https://modthesims.info/m/10124945))."), kind: .package),
     Fix(id: "sfprofont", name: "Police SF Font Bold", detail: tr("(Police native macOS)","(Native macOS font)"), kind: .override_),
     Fix(id: "eyelashes", name: tr("Cils EA buggés","Buggy EA eyelashes"), detail: tr("Retire les cils EA qui bugguent ([Slamyy](https://modthesims.info/m/10188588)).","Removes buggy EA eyelashes ([Slamyy](https://modthesims.info/m/10188588))."), kind: .override_),
     Fix(id: "redpool", name: tr("Correction piscines rouges","Red pools fix"), detail: "", kind: .shader),
-    Fix(id: "redflash", name: tr("Correction flash rose","Pink flash fix"), detail: "", kind: .shader),
     Fix(id: "frostwindows", name: tr("Vitres givrées qui clignotent","Flickering frosted windows"), detail: tr("En hiver, les fenêtres des bâtiments communautaires ne clignotent plus.","In winter, community building windows no longer flicker."), kind: .shader),
     Fix(id: "sunreflect", name: tr("Éclairage et reflets bleutés","Bluish lighting and reflections"), detail: tr("Lumière et reflets de couleur naturelle au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que les correctifs « Vitres givrées » et « Correction piscines rouges » soient aussi actifs.","Natural-coloured light and reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools fix\u{201D} fixes to be active too."), kind: .shader),
     Fix(id: "gfxrules", name: tr("Optimisation des paramètres graphiques conseillés pour Apple Silicon","Recommended graphics settings for Apple Silicon"), detail: "", kind: .config),
@@ -53,7 +53,7 @@ let FIXES: [Fix] = [
 final class Engine: ObservableObject {
     @Published var gamePath: String = ""      // chemin du Sims3Launcher.app (ou The Sims 3.app)
     @Published var log: String = ""
-    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "launcherfix": true]
+    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "redflashlots": true, "launcherfix": true]
     @Published var busy = false
     @Published var result: Bool? = nil   // fin de la dernière opération : true = OK, false = échec
 
@@ -92,14 +92,15 @@ final class Engine: ObservableObject {
         let macos = (c as NSString).appendingPathComponent("MacOS")
         let hasDylib = fm.fileExists(atPath: (macos as NSString).appendingPathComponent("libts3fix.dylib"))
         var full = false, res = false
-        var aniso = false, buffering = false, snow = false, paint = false, windowLight = false
+        var aniso = false, buffering = false, snow = false, paint = false, windowLight = false, redFlash = false
         if hasDylib, let conf = try? String(contentsOfFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), encoding: .utf8) {
             full = conf.contains("fullscreen=1"); res = conf.contains("resolution=1")
             aniso = conf.contains("aniso=1"); buffering = conf.contains("buffering=1")
-            windowLight = conf.contains("windowlight=1"); snow = conf.contains("snowfix=1"); paint = conf.contains("paintfix=1")
+            windowLight = conf.contains("windowlight=1"); snow = conf.contains("snowfix=1"); paint = conf.contains("paintfix=1"); redFlash = conf.contains("redfix=1")
         } else if hasDylib { full = true; res = true; aniso = true; buffering = true }
         let (f,r,a,bf,sw,tp,wl) = (full,res,aniso,buffering,snow,paint,windowLight)
         DispatchQueue.main.async { self.enabled["fullscreen"] = f; self.enabled["resolution"] = r; self.enabled["aniso"] = a; self.enabled["buffering"] = bf; self.enabled["snowwalls"] = sw; self.enabled["terrainpaint"] = tp; self.enabled["windowlight"] = wl }
+        let rfl = redFlash; DispatchQueue.main.async { self.enabled["redflashlots"] = rfl }
         if let mods = userMods() {
             for (id, file) in packageFiles {
                 let on = fm.fileExists(atPath: (mods as NSString).appendingPathComponent(file))
@@ -122,7 +123,7 @@ final class Engine: ObservableObject {
                 sunOn = true
                 for (off, f, _) in r { data.replaceSubrange(off..<off+f.count, with: f) }
             }
-            for id in ["redpool","redflash","frostwindows"] {
+            for id in ["redpool","frostwindows"] {
                 var on = false
                 if let r = shaderRanges(id) { on = (checkShader(data, r, install: true) == .already) }
                 let v = on; DispatchQueue.main.async { self.enabled[id] = v }
@@ -334,7 +335,7 @@ final class Engine: ObservableObject {
         }
     }
 
-    let nativeIds = ["resolution","fullscreen","aniso","buffering","snowwalls","terrainpaint","windowlight"]
+    let nativeIds = ["resolution","fullscreen","aniso","buffering","snowwalls","terrainpaint","windowlight","redflashlots"]
     func applyNative(_ contents: String) -> Bool {
         let fm = FileManager.default
         let macos = (contents as NSString).appendingPathComponent("MacOS")
@@ -346,7 +347,7 @@ final class Engine: ObservableObject {
         backupOnce(contents)
         // config dans le dossier utilisateur (PAS dans MacOS/, sinon codesign refuse le bundle)
         func b(_ id: String) -> Int { (enabled[id] ?? false) ? 1 : 0 }
-        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\nbuffering=\(b("buffering"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nss=0\n"
+        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\nbuffering=\(b("buffering"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nredfix=\(b("redflashlots"))\nss=0\n"
         try? conf.write(toFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), atomically: true, encoding: .utf8)
         // nettoyer un éventuel ancien conf mal placé
         try? FileManager.default.removeItem(atPath: (macos as NSString).appendingPathComponent("ts3fixes.conf"))
@@ -737,7 +738,10 @@ final class Engine: ObservableObject {
             let sunOn = (self.enabled["sunreflect"] ?? false) && (self.enabled["frostwindows"] ?? false) && (self.enabled["redpool"] ?? false)
             if (self.enabled["sunreflect"] ?? false) && !sunOn { self.L(tr("Éclairage bleuté : nécessite « Vitres givrées » et « Correction piscines rouges », non appliqué.", "Bluish lighting: requires \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools fix\u{201D}; not applied.")); ok = false }
             ok = self.removeSunReflect(contents) && ok
-            for id in ["redpool","redflash","frostwindows"] { ok = self.patchShader(contents, id, install: self.enabled[id] ?? false) && ok }
+            // Ancien « Correction flash rose » (1.0 à 1.5.2) : ne corrigeait rien et neutralisait un shader d'objets normal.
+            // Retiré automatiquement ; le vrai flash rouge est corrigé par « Flash rouge sur les gros lots » (natif).
+            _ = self.patchShader(contents, "redflash", install: false)
+            for id in ["redpool","frostwindows"] { ok = self.patchShader(contents, id, install: self.enabled[id] ?? false) && ok }
             if sunOn { ok = self.patchShader(contents, "sunreflect", install: true) && ok }
             for c in self.configPatches { ok = self.patchConfig(contents, c.json, install: self.enabled[c.id] ?? false) && ok }
             // La sélection des SP et EP vit dans la bibliothèque du lanceur : elle installe aussi « Réparation du lanceur ».

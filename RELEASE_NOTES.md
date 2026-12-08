@@ -1,3 +1,8 @@
+## TS3 Mac Fixer 1.5.3
+
+- New: **Red flashing lots fix**, on by default. Large red triangles no longer flash across the screen when zooming out on big lots or lots with many objects. Found by switching off the game's shaders in game one by one: a single per-object shader that only outputs red was drawing into the visible image. The fix skips that shader's draws only.
+- Removed: **Pink flash fix**. That shader patch did not fix the flashes and disabled a normal object shader. Clicking **Apply** removes it automatically from existing installations.
+
 ## TS3 Mac Fixer 1.5.2
 
 - **Bluish lighting and reflections** improved: even less blue in the sky light and the lots' baked lighting, and the light coming in through windows is about 20% brighter. If the fix is already installed, open the app and click **Apply**: the previous version is replaced automatically.

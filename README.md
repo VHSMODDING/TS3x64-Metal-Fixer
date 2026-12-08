@@ -43,6 +43,7 @@ If you experience crashes, graphical glitches, performance issues or unexpected 
 - **Triple buffering** (beta) aims to make rendering smoother.
 - **Disappearing terrain paint** keeps lot terrain paint visible while painting. On Mac, after each brush stroke the engine uploads a lot paint weight map that contains only the current stroke, so earlier paint vanished and the world ground showed through until the save was reloaded. The fix keeps a copy of the lot's paint weights and merges each upload with it: painted points of the upload are used, empty points keep the existing paint. Limitation: erased or undone paint stays visible until the save is reloaded (the save itself is correct).
 - **Walls holed by snowy roads** stops walls from showing the road behind them in winter. On Metal, the game draws an invisible depth pre-pass for snow-covered ground and roads at the wrong depth, so walls behind which a snowy road passes are not drawn. The fix skips only that pre-pass in the on-screen image. Snow and shadows are still drawn normally.
+- **Red flashing lots fix** stops large red triangles from flashing across the screen when zooming out on big lots or lots with many objects. The game has a per-object pass that draws every object in pure red (the red channel only, from the angle between the surface and the camera); it is meant for an internal off-screen image, but on Metal some of its draws end up in the visible image at high object counts. This pass uses a single shader in the whole game; the fix skips that shader's draws only. Everything else is drawn normally. It replaces the former *Pink flash fix* shader patch, which did not fix the flashes and disabled a normal object shader: **Apply** removes that old patch automatically.
 
 ### Mods (packages)
 
@@ -54,7 +55,6 @@ If you experience crashes, graphical glitches, performance issues or unexpected 
 ### Shaders
 
 - **Red pools fix** corrects the red/pink appearance of pool water.
-- **Pink flash fix** (beta) patches the affected shader.
 - **Flickering frosted windows** stops community building ("rabbit hole") windows from flickering in winter. The frosted-glass shaders are drawn opaque (frosted glass is already 95% opaque), which removes the order-dependent transparency blending that flickers on Metal. Frost and snow stay visible.
 - **Bluish lighting and reflections** removes the blue tint of the lighting, indoors and sometimes outdoors. Reflection cube maps are read as neutral grey; the sky ambient light (`DiffuseLightProbe`) keeps 20% of its colour and the lots' light maps (`LightMap`, `LightBasisMap0-3`) keep 15%, the rest becoming a slightly warm white. Requires **Flickering frosted windows** and **Red pools fix**, because they patch some of the same shaders.
 

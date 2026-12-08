@@ -8,7 +8,7 @@
 #import <stdatomic.h>
 #import <pthread.h>
 
-int gDrawSkip = 0, gSnowFix = 0, gWinFix = 0, gFrostGuard = 0, gPaintFix = 0;
+int gRedFix = 0, gRedBisect = 0, gDrawSkip = 0, gSnowFix = 0, gWinFix = 0, gFrostGuard = 0, gPaintFix = 0;
 static FILE *sL;
 static void DL(const char *fmt, ...) {
     if (!sL) sL = fopen("/tmp/ts3_drawskip.log", "w");
@@ -52,7 +52,37 @@ static const Group kGroups[] = {
     { "couches du terrain", "LayerSelect0", 0 },
     { "detail du terrain", "terrain_detail", 0 },
     { "eclairage du terrain", "terrainLightMap", 0 },
+    // --- flash rouge des gros lots (redbisect=1 : N/P ne parcourent que ces groupes) ---
+    { "imposteurs des lots, vue de loin", "imposterTexture", 0 },
+    { "details des imposteurs", "ImpostorDetailTexture", 0 },
+    { "lueur bloom des objets", "BloomData", 0 },
+    { "correction gamma", "GammaCurveValues", 0 },
+    { "halos", "HaloRamp", 0 },
+    { "ombres principales", "ShadowMainMap", 0 },
+    { "occlusion ambiante", "AmbientOcclusionMap", 0 },
+    { "objets textures", "DiffuseMap", 0 },
+    { "motifs et surcouches", "OverlayTexture", 0 },
+    { "salissure", "DirtOverlay", 0 },
+    { "sondes de lumiere exterieures", "ExteriorDiffuseLightProbe", 0 },
+    { "reflets speculaires", "SpecularLightProbe", 0 },
+    { "lightmaps des objets", "LightMap", 0 },
+    { "auto illumination", "SelfIlluminationMap", 0 },
+    { "eau", "Water", 0 },
+    { "vegetation", "TwigDiffuseMap", 0 },
+    { "peau des sims", "SkinNormalTexture", 0 },
+    { "meteo des lots", "LotWeatherDataMap", 0 },
+    { "transparents et vitres", "translucentTexture", 0 },
+    { "ciel", "SkyMoon", 0 },
+    { "masques et opacite", "OpacityMap", 0 },
+    { "carte de bruit", "NoiseMap", 0 },
+    { "dessins SANS texture", NULL, 0 },
+    { "dessins non classes", NULL, 0 },
+    { "passe rouge des objets", "output.COLOR0.yzw = float3(0.0, 0.0, 0.0);", 0 },
 };
+#define G_RED 58
+#define G_NOTEX 56
+#define G_UNCL 57
+#define RED0 34
 #define NG (int)(sizeof kGroups / sizeof kGroups[0])
 static _Atomic int sMode;
 static _Atomic unsigned long sSkipped, sDraws;
@@ -62,6 +92,7 @@ static char kTagKey;
 static uint64_t tagFor(NSString *src) {
     uint64_t t = 0;
     for (int i = 0; i < NG; i++) if (kGroups[i].pattern && [src rangeOfString:@(kGroups[i].pattern)].location != NSNotFound) t |= 1ull << i;
+    if ([src rangeOfString:@"fragment "].location != NSNotFound && [src rangeOfString:@"[[ texture("].location == NSNotFound) t |= 1ull << G_NOTEX;
     return t;
 }
 static void setTag(id o, uint64_t t) { objc_setAssociatedObject(o, &kTagKey, @(t), OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
@@ -86,14 +117,14 @@ typedef id (*libSrc_t)(id, SEL, NSString *, MTLCompileOptions *, NSError **);
 static libSrc_t o_libSrc;
 static id my_libSrc(id self, SEL c, NSString *src, MTLCompileOptions *opt, NSError **err) {
     id lib = o_libSrc(self, c, src, opt, err);
-    if (lib) { uint64_t t = tagFor(src); setTag(lib, t); if (t & ((1ull << 16) | (1ull << 28))) objc_setAssociatedObject(lib, &kSrcKey, src, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    if (lib) { uint64_t t = tagFor(src); setTag(lib, t); if (gRedBisect || (t & ((1ull << 16) | (1ull << 28)))) objc_setAssociatedObject(lib, &kSrcKey, src, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
     return lib;
 }
 typedef void (*libSrcAsync_t)(id, SEL, NSString *, MTLCompileOptions *, MTLNewLibraryCompletionHandler);
 static libSrcAsync_t o_libSrcAsync;
 static void my_libSrcAsync(id self, SEL c, NSString *src, MTLCompileOptions *opt, MTLNewLibraryCompletionHandler h) {
     uint64_t t = tagFor(src);
-    o_libSrcAsync(self, c, src, opt, ^(id<MTLLibrary> lib, NSError *e) { if (lib) { setTag(lib, t); if (t & ((1ull << 16) | (1ull << 28))) objc_setAssociatedObject(lib, &kSrcKey, src, OBJC_ASSOCIATION_RETAIN_NONATOMIC); } h(lib, e); });
+    o_libSrcAsync(self, c, src, opt, ^(id<MTLLibrary> lib, NSError *e) { if (lib) { setTag(lib, t); if (gRedBisect || (t & ((1ull << 16) | (1ull << 28)))) objc_setAssociatedObject(lib, &kSrcKey, src, OBJC_ASSOCIATION_RETAIN_NONATOMIC); } h(lib, e); });
 }
 // fonctions héritent du tag de leur bibliothèque
 typedef id (*newFn_t)(id, SEL, NSString *);
@@ -143,11 +174,16 @@ static int objIndex(id p) {
     NSNumber *n = objc_getAssociatedObject(p, &kIdxKey);
     if (n) return n.intValue;
     @synchronized (sObj) { n = objc_getAssociatedObject(p, &kIdxKey);
-        if (!n) { n = @(sObj.count); [sObj addObject:p]; objc_setAssociatedObject(p, &kIdxKey, n, OBJC_ASSOCIATION_RETAIN_NONATOMIC); } }
+        if (!n) { n = @(sObj.count); [sObj addObject:p]; objc_setAssociatedObject(p, &kIdxKey, n, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (gRedBisect) { NSString *src = objc_getAssociatedObject(p, &kPSrcKey);
+                [[NSFileManager defaultManager] createDirectoryAtPath:@"/tmp/ts3_sanstexture" withIntermediateDirectories:YES attributes:nil error:nil];
+                [(src ?: @"source non gardee") writeToFile:[NSString stringWithFormat:@"/tmp/ts3_sanstexture/%d.metal", n.intValue] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                DL("[%.1f s] shader sans texture n°%d vu pour la première fois", CFAbsoluteTimeGetCurrent(), n.intValue); } } }
     return n.intValue;
 }
 
 // encodeur : pipeline courante -> sauter ou non
+static char kCurIdxKey, kTgtKey; static NSMutableDictionary *sRedTgt; static _Atomic unsigned long sIdxDraws[128];
 static char kSkipKey, kMainKey, kSnowObjKey, kCurPipeKey, kCurTagKey, kCurPipeKey2;
 typedef id (*newEnc_t)(id, SEL, MTLRenderPassDescriptor *);
 static newEnc_t o_newEnc;
@@ -155,6 +191,9 @@ static id my_newEnc(id self, SEL c, MTLRenderPassDescriptor *d) {
     id e = o_newEnc(self, c, d);
     id<MTLTexture> z = d.depthAttachment.texture;
     if (e && z) objc_setAssociatedObject(e, &kMainKey, z.width != z.height ? @1 : @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (e && gRedFix) { id<MTLTexture> c0 = d.colorAttachments[0].texture;
+        objc_setAssociatedObject(e, &kTgtKey, [NSString stringWithFormat:@"couleur %@ fmt=%lu %lux%lu | profondeur %@", c0 ? @"oui" : @"non",
+            (unsigned long)c0.pixelFormat, (unsigned long)c0.width, (unsigned long)c0.height, z ? [NSString stringWithFormat:@"%lux%lu", (unsigned long)z.width, (unsigned long)z.height] : @"non"], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
     return e;
 }
 typedef struct { uint64_t tag; unsigned long main, square; } PipeStat;
@@ -167,15 +206,18 @@ static void my_setPipe(id self, SEL c, id p) {
     BOOL depthOnly = (t & 2) != 0, snow = (t & 4) != 0;
     int kind = [objc_getAssociatedObject(self, &kMainKey) intValue];   // 1 écran principal, 2 carré, 0 sans profondeur
     BOOL skip = NO;
-    if (m > 0 && (m <= 10 || (m >= 16 && m <= 22) || m >= 28)) skip = (t & (1ull << m)) != 0;
+    if (m == G_UNCL) skip = p && (t & ~(2ull | (1ull << G_NOTEX))) == 0;
+    else if (m > 0 && (m <= 10 || (m >= 16 && m <= 22) || m >= 28)) skip = (t & (1ull << m)) != 0;
     else if (m == 11) skip = depthOnly && snow;
     else if (m == 12) skip = depthOnly && !snow;
     else if (m == 13) skip = depthOnly && kind == 1;
     else if (m == 14) skip = depthOnly && kind == 2;
     else if (m == 15) skip = depthOnly && snow && kind == 1;
     if (gSnowFix && depthOnly && snow && kind == 1) skip = YES;
-    if ((t & (1ull << 16)) && p) {
-        int idx = objIndex(p), b = atomic_load(&sBis), lo = atomic_load(&sLo), hi = atomic_load(&sHi);
+    if (gRedFix && (t & (1ull << G_RED))) skip = YES;
+    if (p && (t & (gRedBisect ? (1ull << G_NOTEX) : (1ull << 16))) == 0) objc_setAssociatedObject(self, &kCurIdxKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if ((t & (gRedBisect ? (1ull << G_NOTEX) : (1ull << 16))) && p) {
+        int idx = objIndex(p); objc_setAssociatedObject(self, &kCurIdxKey, @(idx), OBJC_ASSOCIATION_RETAIN_NONATOMIC); int b = atomic_load(&sBis), lo = atomic_load(&sLo), hi = atomic_load(&sHi);
         if (b == 1) { int mid = (lo + hi) / 2; if (idx >= lo && idx < mid) skip = YES; }
         else if (b == 2 && idx == lo) skip = YES;
     }
@@ -392,9 +434,13 @@ static void my_ctb(id self, SEL c, id<MTLTexture> t, NSUInteger sl, NSUInteger l
 static inline BOOL skipping(id enc) {
     atomic_fetch_add(&sDraws, 1);
     { uint64_t t = [objc_getAssociatedObject(enc, &kCurTagKey) unsignedLongLongValue];
-      for (int g = 28; g < 34; g++) if (t & (1ull << g)) atomic_fetch_add(&sGrpDraws[g], 1);
-      if ((gDrawSkip || gPaintFix) && (t & (1ull << 28))) weightSeen(enc); }
-    if ((atomic_load(&sMode) || gSnowFix) && objc_getAssociatedObject(enc, &kSkipKey)) { atomic_fetch_add(&sSkipped, 1); return YES; }
+      for (int g = 28; g < NG; g++) if (t & (1ull << g)) atomic_fetch_add(&sGrpDraws[g], 1);
+      if ((gDrawSkip || gPaintFix) && (t & (1ull << 28))) weightSeen(enc);
+      if (gRedBisect) { NSNumber *ix = objc_getAssociatedObject(enc, &kCurIdxKey); if (ix && ix.intValue < 128) atomic_fetch_add(&sIdxDraws[ix.intValue], 1); } }
+    if (gRedFix && ([objc_getAssociatedObject(enc, &kCurTagKey) unsignedLongLongValue] & (1ull << G_RED))) {
+        NSString *k = objc_getAssociatedObject(enc, &kTgtKey) ?: @"?";
+        @synchronized (sRedTgt) { sRedTgt[k] = @([sRedTgt[k] unsignedLongValue] + 1); } }
+    if ((atomic_load(&sMode) || gSnowFix || gRedFix) && objc_getAssociatedObject(enc, &kSkipKey)) { atomic_fetch_add(&sSkipped, 1); return YES; }
     return NO;
 }
 typedef void (*d1_t)(id, SEL, MTLPrimitiveType, NSUInteger, NSUInteger);
@@ -451,22 +497,36 @@ static void bisectKey(NSString *k) {
         NSString *path = [NSString stringWithFormat:@"/tmp/ts3_coupable_%d.metal", lo];
         [(src ?: @"source introuvable") writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
         DL("TROUVÉ : pipeline n°%d -> %s (seul ce shader est maintenant supprimé)", lo, path.UTF8String);
-        say(@"Trouvé. Seule cette neige est enlevée. Vérifie les fenêtres.");
-    } else say([NSString stringWithFormat:@"%d candidats. Si ça clignote encore, contrôle option 1. Sinon, contrôle option 2.", hi - lo]);
+        say(gRedBisect ? [NSString stringWithFormat:@"Trouvé. Shader numéro %d. Seul lui est enlevé. Vérifie que le rouge a disparu.", lo] : @"Trouvé. Seule cette neige est enlevée. Vérifie les fenêtres.");
+    } else if (gRedBisect) say([NSString stringWithFormat:@"%d candidats. Si tu vois encore du rouge, contrôle option R. Si plus de rouge, contrôle option V.", hi - lo]);
+    else say([NSString stringWithFormat:@"%d candidats. Si ça clignote encore, contrôle option 1. Sinon, contrôle option 2.", hi - lo]);
 }
 
 static void *counters(void *u) {
     unsigned long last[64] = {0};
     for (;;) { sleep(2);
         NSMutableString *l = [NSMutableString string];
-        for (int g = 28; g < 34; g++) { unsigned long v = atomic_load(&sGrpDraws[g]); [l appendFormat:@" %s=%lu", kGroups[g].name, v - last[g]]; last[g] = v; }
-        DL("[%.0f] dessins/2s :%s", CFAbsoluteTimeGetCurrent(), l.UTF8String); }
+        static unsigned long lastAll, lastSk; unsigned long all = atomic_load(&sDraws), sk = atomic_load(&sSkipped);
+        for (int g = gRedBisect ? RED0 : 28; g < (gRedBisect ? NG : 34); g++) { unsigned long v = atomic_load(&sGrpDraws[g]); [l appendFormat:@" %s=%lu", kGroups[g].name, v - last[g]]; last[g] = v; }
+        DL("[%.0f] mode %d, dessins/2s total=%lu sautes=%lu |%s", CFAbsoluteTimeGetCurrent(), atomic_load(&sMode), all - lastAll, sk - lastSk, l.UTF8String);
+        lastAll = all; lastSk = sk;
+        if (gRedBisect) { static unsigned long li[128]; NSMutableString *x = [NSMutableString string];
+            for (int i = 0; i < 128; i++) { unsigned long v = atomic_load(&sIdxDraws[i]); if (v != li[i]) [x appendFormat:@" n°%d=%lu", i, v - li[i]]; li[i] = v; }
+            DL("   sans texture, dessins/2s par shader :%s   (recherche %d, candidats [%d,%d))", x.UTF8String, atomic_load(&sBis), atomic_load(&sLo), atomic_load(&sHi)); } }
+    return NULL;
+}
+static void *redTgtLog(void *u) {
+    for (;;) { sleep(2); NSDictionary *d; @synchronized (sRedTgt) { d = [sRedTgt copy]; [sRedTgt removeAllObjects]; }
+        for (NSString *k in d) DL("[%.0f] passe rouge supprimée : %lu dessins/2s -> %s", CFAbsoluteTimeGetCurrent(), [d[k] unsignedLongValue], k.UTF8String); }
     return NULL;
 }
 void TS3DrawSkipInit(void) {
+    sRedTgt = [NSMutableDictionary new];
+    if (gRedFix) { pthread_t th; pthread_create(&th, NULL, redTgtLog, NULL); pthread_detach(th); }
     sObj = [NSMutableArray new];
     if (gDrawSkip) { pthread_t th; pthread_create(&th, NULL, counters, NULL); pthread_detach(th); }
     sWeightSeen = [NSHashTable weakObjectsHashTable];
+    _Static_assert(NG <= 64, "64 groupes max");
     DL("=== bissection des dessins : Ctrl+Option+N suivant, P précédent, 0 normal ===");
     for (int i = 0; i < NG; i++) DL("  groupe %d : %s", i, kGroups[i].name);
     id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
@@ -514,14 +574,29 @@ void TS3DrawSkipInit(void) {
     swz(ec, @selector(drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:), (IMP)my_d4, (IMP *)&o_d4);
     swz(ec, @selector(drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:), (IMP)my_d5, (IMP *)&o_d5);
     [e endEncoding];
-    if (!gDrawSkip) { if (gSnowFix) atomic_store(&sMode, 15); DL("correctifs actifs : murs=%d fenêtres=%d givre=%d", gSnowFix, gWinFix, gFrostGuard); return; }
+    if (!gDrawSkip) { if (gSnowFix) atomic_store(&sMode, 15); DL("correctifs actifs : murs=%d fenêtres=%d givre=%d rouge=%d", gSnowFix, gWinFix, gFrostGuard, gRedFix); return; }
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *ev) {
             NSEventModifierFlags f = ev.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
             if ((f & NSEventModifierFlagControl) && (f & NSEventModifierFlagOption)) {
                 NSString *k = ev.charactersIgnoringModifiers.lowercaseString;
+                // AZERTY : les chiffres du haut donnent & é à ; on lit le code physique, et on accepte aussi des lettres
+                switch (ev.keyCode) { case 29: k = @"0"; break; case 18: k = @"1"; break; case 19: k = @"2"; break; }
+                if ([k isEqualToString:@"r"]) k = @"1";        // R = encore du Rouge
+                else if ([k isEqualToString:@"v"]) k = @"2";   // V = plus de rouge (Vu propre)
+                else if ([k isEqualToString:@"z"]) k = @"0";   // Z = tout normal (Zéro)
                 int m = atomic_load(&sMode);
-                if ([k isEqualToString:@"n"]) m = (m + 1) % NG;
+                if (gRedBisect && ([k isEqualToString:@"n"] || [k isEqualToString:@"p"])) {
+                    BOOL nx = [k isEqualToString:@"n"];
+                    if (m == 0) m = nx ? RED0 : NG - 1;
+                    else if (m < RED0) m = 0;
+                    else { m += nx ? 1 : -1; if (m >= NG || m < RED0) m = 0; }
+                }
+                else if ([k isEqualToString:@"m"]) {
+                    DL("[%.1f s] *** ROUGE VU PAR LE JOUEUR (mode %d : %s)", CFAbsoluteTimeGetCurrent(), m, kGroups[m].name);
+                    say(@"Rouge noté"); return nil;
+                }
+                else if ([k isEqualToString:@"n"]) m = (m + 1) % NG;
                 else if ([k isEqualToString:@"p"]) m = (m + NG - 1) % NG;
                 else if ([k isEqualToString:@"0"]) { m = 0; atomic_store(&sBis, 0); }
                 else if ([k isEqualToString:@"b"] || [k isEqualToString:@"1"] || [k isEqualToString:@"2"]) { bisectKey(k); return nil; }
