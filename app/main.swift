@@ -8,9 +8,29 @@ import AppKit
 
 let appIsEnglish: Bool = (Locale.preferredLanguages.first ?? "fr").lowercased().hasPrefix("en")
 func tr(_ fr: String, _ en: String) -> String { appIsEnglish ? en : fr }
-// parse les liens Markdown [texte](url) d'une String runtime en AttributedString cliquable
-func md(_ s: String) -> AttributedString {
-    (try? AttributedString(markdown: s)) ?? AttributedString(s)
+// Liens Markdown [texte](url) cliquables sur macOS 12+ ; sur Big Sur (macOS 11), SwiftUI ne lit pas
+// le Markdown d'une String : on retire la syntaxe et le texte reste lisible.
+func md(_ s: String) -> Text {
+    if #available(macOS 12, *) {
+        return Text((try? AttributedString(markdown: s)) ?? AttributedString(s))
+    }
+    var t = s.replacingOccurrences(of: "**", with: "")
+    t = t.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+    return Text(t)
+}
+
+// Styles SwiftUI apparus avec macOS 12 : repli simple sur Big Sur.
+extension View {
+    @ViewBuilder func prominentButton(tint: Color? = nil) -> some View {
+        if #available(macOS 12, *) {
+            if let tint = tint { self.buttonStyle(.borderedProminent).tint(tint) } else { self.buttonStyle(.borderedProminent) }
+        } else {
+            self
+        }
+    }
+    @ViewBuilder func selectableText() -> some View {
+        if #available(macOS 12, *) { self.textSelection(.enabled) } else { self }
+    }
 }
 
 // MARK: - Modèle
@@ -930,13 +950,13 @@ struct ContentView: View {
                                         }
                                     }.toggleStyle(.checkbox)
                                     if !fix.detail.isEmpty {
-                                        Text(md(fix.detail)).font(.system(size: 12)).foregroundColor(Color(red: 0.30, green: 0.36, blue: 0.40))
+                                        md(fix.detail).font(.system(size: 12)).foregroundColor(Color(red: 0.30, green: 0.36, blue: 0.40))
                                             .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
                                     }
                                     if fix.id == "windowlight" {
                                         HStack(alignment: .top, spacing: 8) {
                                             Image(systemName: "exclamationmark.triangle.fill")
-                                            Text(md(tr("**Attention :** si vous utilisez [More Light Coming Through Windows](https://modthesims.info/d/573035/more-light-coming-through-windows.html), retirez ce mod pour éviter de cumuler les effets.", "**Warning:** if you use [More Light Coming Through Windows](https://modthesims.info/d/573035/more-light-coming-through-windows.html), remove that mod to avoid stacking the effects.")))
+                                            md(tr("**Attention :** si vous utilisez [More Light Coming Through Windows](https://modthesims.info/d/573035/more-light-coming-through-windows.html), retirez ce mod pour éviter de cumuler les effets.", "**Warning:** if you use [More Light Coming Through Windows](https://modthesims.info/d/573035/more-light-coming-through-windows.html), remove that mod to avoid stacking the effects."))
                                                 .fixedSize(horizontal: false, vertical: true)
                                         }
                                         .font(.system(size: 12))
@@ -971,13 +991,13 @@ struct ContentView: View {
                             ScrollView {
                                 Text(eng.log.isEmpty ? tr("Les opérations apparaîtront ici.", "Activity will appear here.") : eng.log)
                                     .font(.system(size: 11, design: .monospaced)).foregroundColor(Color(red: 0.25, green: 0.31, blue: 0.34))
-                                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading).selectableText()
                             }.frame(height: 76).padding(8).background(Color.white).cornerRadius(6)
                         }
                     }
                     HStack(spacing: 10) {
                         Button(action: { showLog = true; eng.apply() }) { Text(tr("Appliquer les correctifs", "Apply fixes")) }
-                            .buttonStyle(.borderedProminent).tint(blue).controlSize(.large).disabled(eng.busy || eng.gamePath.isEmpty)
+                            .prominentButton(tint: blue).controlSize(.large).disabled(eng.busy || eng.gamePath.isEmpty)
                         Button(tr("Tout annuler", "Revert all")) { showLog = true; eng.revertAll() }.disabled(eng.busy || eng.gamePath.isEmpty)
                         Spacer(minLength: 8)
                         if eng.busy { ProgressView().scaleEffect(0.7) }
@@ -987,7 +1007,7 @@ struct ContentView: View {
                                 .font(.system(size: 13, weight: .semibold)).foregroundColor(ok ? .green : .red)
                         }
                         Button(action: { eng.launchGame() }) { Label(tr("Ouvrir EA app", "Open EA app"), systemImage: "play.fill") }
-                            .buttonStyle(.borderedProminent).tint(green).controlSize(.large).disabled(eng.busy)
+                            .prominentButton(tint: green).controlSize(.large).disabled(eng.busy)
                     }
                 }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .background(Color(red: 0.94, green: 0.97, blue: 0.98))
@@ -1033,7 +1053,7 @@ struct AboutView: View {
             VStack(spacing: 8) {
                 Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) } }) {
                     Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
+                }.prominentButton().controlSize(.large)
                 Button(action: { show = false }) {
                     Text(tr("Fermer","Close")).frame(maxWidth: .infinity)
                 }.controlSize(.large)

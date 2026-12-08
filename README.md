@@ -1,7 +1,7 @@
 
 # TS3 Mac Fixer
 
-A macOS tool for applying fixes to your own installation of **The Sims 3 64-bit & Metal**. The app supports Apple Silicon and Intel Macs running macOS 12 or later.
+A macOS tool for applying fixes to your own installation of **The Sims 3 64-bit & Metal**. The app supports Apple Silicon and Intel Macs running macOS 12 or later. This `big-sur` branch builds a separate version for macOS 11 Big Sur: same fixes; descriptions show links as plain text and buttons use the standard style.
 
 ## Installation and use
 
