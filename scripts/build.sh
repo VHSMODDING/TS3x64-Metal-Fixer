@@ -19,7 +19,7 @@ xcrun clang -arch x86_64 -mmacosx-version-min=10.13 -dynamiclib -fobjc-arc -O2 \
     -framework Foundation -framework AppKit
 codesign --force --sign - "$ROOT/assets/libts3launcherfix.dylib"
 for ARCH in arm64 x86_64; do
-    xcrun swiftc -parse-as-library -O -target "$ARCH-apple-macos12.0" "$ROOT/app/main.swift" -o "$WORK/TS3MacFixes-$ARCH"
+    xcrun swiftc -parse-as-library -O -target "$ARCH-apple-macos11.0" "$ROOT/app/main.swift" -o "$WORK/TS3MacFixes-$ARCH"
 done
 lipo -create "$WORK/TS3MacFixes-arm64" "$WORK/TS3MacFixes-x86_64" -output "$APP/Contents/MacOS/TS3MacFixes"
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"

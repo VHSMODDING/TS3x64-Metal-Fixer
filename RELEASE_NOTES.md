@@ -3,6 +3,7 @@
 - New: **Invisible ocean waves**, on by default. The animated waves placed along beaches show up again. On Metal, the particle draw mode that paints them onto the water surface draws nothing. Boat and mermaid wakes (Island Paradise) use the same draw mode and are fixed the same way. The app reads the effects table from your own game, switches the 113 affected particle emitters to the normal draw mode, and saves the result in `Mods/Overrides`. No EA file is included. **Revert all** removes it.
 - Fixes are now grouped by what they do: **Screen**, **Visual bugs**, **Light and colours**, **Performance**, **Gameplay and UI** and **Launcher**. A small label next to each fix shows how it works (native library, mod, shader, game setting or launcher).
 - **Red pools fix** is renamed **Red pools**.
+- One app for every Mac: TS3 Mac Fixer now runs on macOS 11 Big Sur and later, so there is no separate Big Sur download any more.
 
 ## TS3 Mac Fixer 1.5.3
 
