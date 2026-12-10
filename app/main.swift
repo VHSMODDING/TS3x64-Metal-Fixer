@@ -1296,9 +1296,10 @@ struct ContentView: View {
                         }
                     }
                     HStack(spacing: 10) {
-                        Button(action: { showLog = true; eng.apply() }) { Text(tr("Appliquer les correctifs", "Apply fixes")) }
+                        Button(action: { showLog = true; eng.apply() }) { Text(tr("Appliquer les correctifs", "Apply fixes")).frame(minWidth: 170) }
                             .prominentButton(tint: blue).controlSize(.large).disabled(eng.busy || eng.gamePath.isEmpty)
-                        Button(tr("Tout annuler", "Revert all")) { showLog = true; eng.revertAll() }.disabled(eng.busy || eng.gamePath.isEmpty)
+                        Button(action: { showLog = true; eng.revertAll() }) { Text(tr("Tout annuler", "Revert all")).frame(minWidth: 170) }
+                            .prominentButton(tint: Color(red: 0.93, green: 0.50, blue: 0.10)).controlSize(.large).disabled(eng.busy || eng.gamePath.isEmpty)
                         Spacer(minLength: 8)
                         if eng.busy { ProgressView().scaleEffect(0.7) }
                         else if let ok = eng.result {
