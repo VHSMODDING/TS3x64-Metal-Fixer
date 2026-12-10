@@ -1353,13 +1353,9 @@ struct AboutView: View {
             Divider()
             Text(tr("Cet outil modifie ta propre copie du jeu et tout est réversible (« Tout annuler »).",
                     "This tool modifies your own copy of the game and everything is reversible (\"Revert all\").")).font(.callout)
-            Text(tr("Si tu veux soutenir mon travail, tu peux m'acheter un café ☕",
-                    "If you'd like to support my work, you can buy me a coffee ☕")).font(.callout)
             VStack(spacing: 8) {
-                Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) } }) {
-                    Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
-                }.prominentButton().controlSize(.large)
-                OtterSupport().padding(.top, 4)
+                KofiSupport()
+                OtterSupport()
                 Button(action: { show = false }) {
                     Text(tr("Fermer","Close")).frame(maxWidth: .infinity)
                 }.controlSize(.large)
@@ -1379,6 +1375,27 @@ struct BrandLine: View {
     }
 }
 
+// Encadré Ko-fi (À propos et pop-up de remerciement).
+struct KofiSupport: View {
+    private let violet = Color(red: 0.45, green: 0.28, blue: 0.68)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("☕").font(.system(size: 26))
+                Text(tr("Si tu veux soutenir mon travail, tu peux m'acheter un café.",
+                        "If you'd like to support my work, you can buy me a coffee."))
+                    .font(.callout).foregroundColor(Color(red: 0.28, green: 0.17, blue: 0.44))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) } }) {
+                Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
+            }.prominentButton(tint: violet).controlSize(.large)
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.93, green: 0.90, blue: 0.98)).cornerRadius(8)
+    }
+}
+
 // Encadré « soutenir la préservation des loutres » (À propos et pop-up de remerciement).
 struct OtterSupport: View {
     private let green = Color(red: 0.16, green: 0.45, blue: 0.24)
@@ -1392,7 +1409,7 @@ struct OtterSupport: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button(action: { if let u = URL(string: "https://ottershop.co.uk/products/donate-to-iosf") { NSWorkspace.shared.open(u) } }) {
-                Label(tr("Donner pour les loutres", "Donate for otters"), systemImage: "leaf.fill").frame(maxWidth: .infinity)
+                Text(tr("Donner pour les loutres", "Donate for otters")).frame(maxWidth: .infinity)
             }.prominentButton(tint: green).controlSize(.large)
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -1411,10 +1428,8 @@ struct ThanksView: View {
                     "Thank you so much for using TS3 Mac Fixer, it has been a very long piece of work! Please consider supporting me if you can :-)"))
                 .font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 8) {
-                Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) }; show = false }) {
-                    Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
-                }.prominentButton().controlSize(.large)
-                OtterSupport().padding(.top, 4)
+                KofiSupport()
+                OtterSupport()
                 Button(action: { show = false }) {
                     Text(tr("Fermer","Close")).frame(maxWidth: .infinity)
                 }.controlSize(.large).keyboardShortcut(.cancelAction)
