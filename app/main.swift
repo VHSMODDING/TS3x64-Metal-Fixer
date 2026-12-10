@@ -35,37 +35,93 @@ extension View {
 
 // MARK: - Modèle
 
-enum FixKind { case native, package, override_, shader, config, launcher }
+// Comment le correctif est posé (logique d'application).
+enum FixKind { case native, package, override_, generated, shader, config, launcher }
+
+// Ce que le correctif fait : c'est le rangement affiché dans l'interface.
+enum Category: Int, CaseIterable {
+    case screen, visualBugs, lighting, performance, gameplay, launcher
+    var title: String {
+        switch self {
+        case .screen: return tr("Écran", "Screen")
+        case .visualBugs: return tr("Bugs graphiques", "Visual bugs")
+        case .lighting: return tr("Lumière et couleurs", "Light and colours")
+        case .performance: return tr("Performances", "Performance")
+        case .gameplay: return tr("Jeu et interface", "Gameplay and UI")
+        case .launcher: return tr("Lanceur", "Launcher")
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .screen: return tr("Résolution, plein écran et netteté de l'image.", "Resolution, fullscreen and image sharpness.")
+        case .visualBugs: return tr("Éléments qui s'affichent mal ou pas du tout sur Mac.", "Things that look wrong or don't show up at all on Mac.")
+        case .lighting: return tr("Teinte, luminosité et halo de l'image.", "Tint, brightness and glow of the image.")
+        case .performance: return tr("Réglages et mod pour un jeu plus fluide.", "Settings and a mod for smoother gameplay.")
+        case .gameplay: return tr("Clics, police et mods de jeu.", "Clicking, font and gameplay mods.")
+        case .launcher: return tr("Le lanceur des Sims 3 (Sims3Launcher.app).", "The Sims 3 Launcher (Sims3Launcher.app).")
+        }
+    }
+    var icon: String {
+        switch self {
+        case .screen: return "display"
+        case .visualBugs: return "ant"
+        case .lighting: return "sun.max"
+        case .performance: return "speedometer"
+        case .gameplay: return "cursorarrow.click"
+        case .launcher: return "play.rectangle"
+        }
+    }
+}
+
+// Méthode affichée en petit à côté du nom : comment le correctif agit sur le jeu.
+func methodLabel(_ k: FixKind) -> String {
+    switch k {
+    case .native: return tr("bibliothèque native", "native library")
+    case .package, .override_: return tr("mod", "mod")
+    case .generated: return tr("mod créé depuis ton jeu", "mod built from your game")
+    case .shader: return tr("shader", "shader")
+    case .config: return tr("réglage du jeu", "game setting")
+    case .launcher: return tr("lanceur", "launcher")
+    }
+}
 
 struct Fix: Identifiable {
     let id: String
     let name: String
     let detail: String
     let kind: FixKind
+    let category: Category
     var beta: Bool = false
 }
 
 let FIXES: [Fix] = [
-    Fix(id: "resolution", name: tr("Résolutions natives macOS","Native macOS resolutions"), detail: tr("Ajoute 1512×982, 1728×1117 et les tailles Apple Silicon.","Adds 1512×982, 1728×1117 and Apple Silicon sizes."), kind: .native),
-    Fix(id: "fullscreen", name: tr("Plein écran","Fullscreen"), detail: "", kind: .native),
-    Fix(id: "aniso", name: tr("Filtrage anisotrope","Anisotropic filtering"), detail: tr("Textures du sol plus nettes en biais.","Sharper ground textures at angles."), kind: .native, beta: true),
-    Fix(id: "buffering", name: tr("Triple buffering","Triple buffering"), detail: tr("Rendu un peu plus fluide.","Slightly smoother rendering."), kind: .native, beta: true),
-    Fix(id: "windowlight", name: tr("Intérieurs moins sombres", "Brighter interiors"), detail: tr("Renforce la lumière entrant par les fenêtres, y compris les fenêtres téléchargées utilisant une source lumineuse compatible. Intensité adaptée à la taille.", "Increases window light, including downloaded windows using a compatible light source. Adjusted to window size."), kind: .native),
-    Fix(id: "terrainpaint", name: tr("Peinture du terrain qui disparaît","Disappearing terrain paint"), detail: tr("La peinture du lot reste affichée après chaque coup de pinceau.","Lot paint stays visible after each brush stroke."), kind: .native),
-    Fix(id: "snowwalls", name: tr("Murs troués par les routes enneigées","Walls holed by snowy roads"), detail: tr("En hiver, les murs ne laissent plus voir la route derrière eux.","In winter, walls no longer show the road behind them."), kind: .native),
-    Fix(id: "redflashlots", name: tr("Flash rouge sur les gros lots","Red flashing lots fix"), detail: tr("Plus de grands triangles rouges sur l'écran quand on dézoome sur un lot chargé en objets.","No more large red triangles across the screen when zooming out on lots with many objects."), kind: .native),
-    Fix(id: "oceaninsect", name: tr("Clic océan + insectes","Ocean + insects clicking"), detail: tr("Rend l'océan, les insectes et les collectibles cliquables.","Makes the ocean, insects and collectibles clickable."), kind: .override_),
-    Fix(id: "smoothpatch", name: "Smooth Patch", detail: tr("Jeu plus fluide ([LazyDuchess](https://modthesims.info/m/10124945)).","Smoother gameplay ([LazyDuchess](https://modthesims.info/m/10124945))."), kind: .package),
-    Fix(id: "sfprofont", name: "Police SF Font Bold", detail: tr("(Police native macOS)","(Native macOS font)"), kind: .override_),
-    Fix(id: "eyelashes", name: tr("Cils EA buggés","Buggy EA eyelashes"), detail: tr("Retire les cils EA qui bugguent ([Slamyy](https://modthesims.info/m/10188588)).","Removes buggy EA eyelashes ([Slamyy](https://modthesims.info/m/10188588))."), kind: .override_),
-    Fix(id: "redpool", name: tr("Correction piscines rouges","Red pools fix"), detail: "", kind: .shader),
-    Fix(id: "frostwindows", name: tr("Vitres givrées qui clignotent","Flickering frosted windows"), detail: tr("En hiver, les fenêtres des bâtiments communautaires ne clignotent plus.","In winter, community building windows no longer flicker."), kind: .shader),
-    Fix(id: "sunreflect", name: tr("Éclairage et reflets bleutés","Bluish lighting and reflections"), detail: tr("Lumière et reflets de couleur naturelle au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que les correctifs « Vitres givrées » et « Correction piscines rouges » soient aussi actifs.","Natural-coloured light and reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools fix\u{201D} fixes to be active too."), kind: .shader),
-    Fix(id: "gfxrules", name: tr("Optimisation des paramètres graphiques conseillés pour Apple Silicon","Recommended graphics settings for Apple Silicon"), detail: "", kind: .config),
-    Fix(id: "nobloom", name: tr("Supprimer l'effet bloom (halo lumineux)","Remove bloom (glow) effect"), detail: tr("Image moins voilée. Retire aussi le halo des lampes et des phares, et la brume de chaleur en Égypte.","Less washed-out image. Also removes the glow of lamps and headlights, and the heat haze in Egypt."), kind: .config),
-    Fix(id: "perfini", name: tr("Réglages de performance conseillés pour Apple Silicon","Recommended performance settings for Apple Silicon"), detail: tr("Plus de temps de calcul pour les Sims, les chargements et les textures, mémoire de ressources ~4 Go.","More processing time for Sims, loading and textures; ~4 GB resource memory."), kind: .config),
-    Fix(id: "launcherfix", name: tr("Réparation du lanceur","Launcher repair"), detail: "", kind: .launcher),
-    Fix(id: "packselect", name: tr("Activer la sélection des SP et EP","Enable EP and SP selection"), detail: tr("Ajoute un bouton « Extensions » au lanceur pour choisir les packs à charger. Installe aussi « Réparation du lanceur ».","Adds a \u{201C}Packs\u{201D} button to the launcher to choose which packs load. Also installs \u{201C}Launcher repair\u{201D}."), kind: .launcher),
+    // Écran
+    Fix(id: "resolution", name: tr("Résolutions natives macOS","Native macOS resolutions"), detail: tr("Ajoute 1512×982, 1728×1117 et les tailles Apple Silicon.","Adds 1512×982, 1728×1117 and Apple Silicon sizes."), kind: .native, category: .screen),
+    Fix(id: "fullscreen", name: tr("Plein écran","Fullscreen"), detail: tr("La fenêtre du jeu couvre tout l'écran.","The game window covers the whole display."), kind: .native, category: .screen),
+    Fix(id: "aniso", name: tr("Filtrage anisotrope","Anisotropic filtering"), detail: tr("Textures du sol plus nettes en biais.","Sharper ground textures at angles."), kind: .native, category: .screen, beta: true),
+    Fix(id: "buffering", name: tr("Triple buffering","Triple buffering"), detail: tr("Rendu un peu plus fluide.","Slightly smoother rendering."), kind: .native, category: .screen, beta: true),
+    // Bugs graphiques
+    Fix(id: "oceanwaves", name: tr("Vagues de l'océan invisibles","Invisible ocean waves"), detail: tr("Les vagues posées le long des plages s'affichent à nouveau (corrige aussi les sillages des bateaux, qui utilisent le même rendu). Fabriqué à partir des fichiers de ton jeu.","Waves placed along beaches show up again (boat wakes, which use the same rendering, are fixed too). Built from your own game files."), kind: .generated, category: .visualBugs),
+    Fix(id: "redflashlots", name: tr("Flash rouge sur les gros lots","Red flashing lots fix"), detail: tr("Plus de grands triangles rouges sur l'écran quand on dézoome sur un lot chargé en objets.","No more large red triangles across the screen when zooming out on lots with many objects."), kind: .native, category: .visualBugs),
+    Fix(id: "terrainpaint", name: tr("Peinture du terrain qui disparaît","Disappearing terrain paint"), detail: tr("La peinture du lot reste affichée après chaque coup de pinceau.","Lot paint stays visible after each brush stroke."), kind: .native, category: .visualBugs),
+    Fix(id: "snowwalls", name: tr("Murs troués par les routes enneigées","Walls holed by snowy roads"), detail: tr("En hiver, les murs ne laissent plus voir la route derrière eux.","In winter, walls no longer show the road behind them."), kind: .native, category: .visualBugs),
+    Fix(id: "redpool", name: tr("Piscines rouges","Red pools"), detail: tr("L'eau des piscines n'est plus rouge ou rose.","Pool water is no longer red or pink."), kind: .shader, category: .visualBugs),
+    Fix(id: "frostwindows", name: tr("Vitres givrées qui clignotent","Flickering frosted windows"), detail: tr("En hiver, les fenêtres des bâtiments communautaires ne clignotent plus.","In winter, community building windows no longer flicker."), kind: .shader, category: .visualBugs),
+    Fix(id: "eyelashes", name: tr("Cils EA buggés","Buggy EA eyelashes"), detail: tr("Retire les cils EA qui bugguent ([Slamyy](https://modthesims.info/m/10188588)).","Removes buggy EA eyelashes ([Slamyy](https://modthesims.info/m/10188588))."), kind: .override_, category: .visualBugs),
+    // Lumière et couleurs
+    Fix(id: "sunreflect", name: tr("Éclairage et reflets bleutés","Bluish lighting and reflections"), detail: tr("Lumière et reflets de couleur naturelle au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que les correctifs « Vitres givrées qui clignotent » et « Piscines rouges » (Bugs graphiques) soient aussi actifs.","Natural-coloured light and reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools\u{201D} fixes (Visual bugs) to be active too."), kind: .shader, category: .lighting),
+    Fix(id: "windowlight", name: tr("Intérieurs moins sombres", "Brighter interiors"), detail: tr("Renforce la lumière entrant par les fenêtres, y compris les fenêtres téléchargées utilisant une source lumineuse compatible. Intensité adaptée à la taille.", "Increases window light, including downloaded windows using a compatible light source. Adjusted to window size."), kind: .native, category: .lighting),
+    Fix(id: "nobloom", name: tr("Supprimer l'effet bloom (halo lumineux)","Remove bloom (glow) effect"), detail: tr("Image moins voilée. Retire aussi le halo des lampes et des phares, et la brume de chaleur en Égypte.","Less washed-out image. Also removes the glow of lamps and headlights, and the heat haze in Egypt."), kind: .config, category: .lighting),
+    // Performances
+    Fix(id: "gfxrules", name: tr("Paramètres graphiques conseillés pour Apple Silicon","Recommended graphics settings for Apple Silicon"), detail: tr("Ombres plus fines, Sims et objets plus détaillés, mémoire de ressources ~4 Go. Mets la qualité des Sims sur Très élevée dans les options du jeu.","Finer shadows, more detailed Sims and objects, ~4 GB resource memory. Set Sim quality to Very High in the game options."), kind: .config, category: .performance),
+    Fix(id: "perfini", name: tr("Réglages de performance conseillés pour Apple Silicon","Recommended performance settings for Apple Silicon"), detail: tr("Plus de temps de calcul pour les Sims, les chargements et les textures, mémoire de ressources ~4 Go.","More processing time for Sims, loading and textures; ~4 GB resource memory."), kind: .config, category: .performance),
+    Fix(id: "smoothpatch", name: "Smooth Patch", detail: tr("Jeu plus fluide ([LazyDuchess](https://modthesims.info/m/10124945)).","Smoother gameplay ([LazyDuchess](https://modthesims.info/m/10124945))."), kind: .package, category: .performance),
+    // Jeu et interface
+    Fix(id: "oceaninsect", name: tr("Clic océan + insectes","Ocean + insects clicking"), detail: tr("Rend l'océan, les insectes et les collectibles cliquables. Remplace UI.dll : si tu utilises Tiny UI Fix, régénère-le après.","Makes the ocean, insects and collectibles clickable. Replaces UI.dll: if you use Tiny UI Fix, regenerate it afterwards."), kind: .override_, category: .gameplay),
+    Fix(id: "sfprofont", name: tr("Police SF Font Bold","SF Font Bold"), detail: tr("Police de l'interface au style macOS.","macOS-style interface font."), kind: .override_, category: .gameplay),
+    // Lanceur
+    Fix(id: "launcherfix", name: tr("Réparation du lanceur","Launcher repair"), detail: tr("Plus de plantage dans Téléchargements, Envois, Contenu installé ou en quittant ; installation des Sims3Pack et boutons « Afficher le fichier » réparés.","No more crashes in Downloads, Uploads, Installed Content or on quit; Sims3Pack install and Show file buttons work again."), kind: .launcher, category: .launcher),
+    Fix(id: "packselect", name: tr("Activer la sélection des SP et EP","Enable EP and SP selection"), detail: tr("Ajoute un bouton « Extensions » au lanceur pour choisir les packs à charger. Installe aussi « Réparation du lanceur ».","Adds a \u{201C}Packs\u{201D} button to the launcher to choose which packs load. Also installs \u{201C}Launcher repair\u{201D}."), kind: .launcher, category: .launcher),
 ]
 
 // MARK: - Moteur
@@ -73,7 +129,7 @@ let FIXES: [Fix] = [
 final class Engine: ObservableObject {
     @Published var gamePath: String = ""      // chemin du Sims3Launcher.app (ou The Sims 3.app)
     @Published var log: String = ""
-    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "redflashlots": true, "launcherfix": true]
+    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "redflashlots": true, "oceanwaves": true, "launcherfix": true]
     @Published var busy = false
     @Published var result: Bool? = nil   // fin de la dernière opération : true = OK, false = échec
 
@@ -133,6 +189,10 @@ final class Engine: ObservableObject {
                 let on = legacy || fm.fileExists(atPath: (overrides as NSString).appendingPathComponent(file))
                 DispatchQueue.main.async { self.enabled[id] = on }
             }
+        }
+        if let overrides = userOverrides() {
+            let on = fm.fileExists(atPath: (overrides as NSString).appendingPathComponent(wavesFile))
+            DispatchQueue.main.async { self.enabled["oceanwaves"] = on }
         }
         if var data = fm.contents(atPath: shaderPath(c)) {
             // L'éclairage (nouvelle ou ancienne version) recouvre des octets des autres correctifs :
@@ -591,6 +651,123 @@ final class Engine: ObservableObject {
         catch { L(tr("copie package: \(error)", "Copying package: \(error)")); return false }
     }
 
+    // MARK: Vagues de l'océan (mod fabriqué à partir du jeu du joueur)
+    // Sur Mac, les particules « dessinées sur la surface de l'eau » (vagues oceanSurf*, sillages) ne
+    // s'affichent pas. On copie la table des effets du joueur (DeltaBuild0.package) en passant ces
+    // particules au rendu normal, et on la pose dans Mods/Overrides. Aucun fichier d'EA n'est fourni :
+    // ocean_waves_patch.json ne contient que la position des octets à changer (1 -> 0).
+    let wavesFile = "TS3Mac_OceanWaves.package"
+    struct WavesPatch { let package: String; let type: UInt32; let group: UInt32; let instance: UInt64; let size: Int; let offsets: [Int] }
+    func wavesPatch() -> WavesPatch? {
+        let p = (bundleRes as NSString).appendingPathComponent("ocean_waves_patch.json")
+        guard let d = FileManager.default.contents(atPath: p),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let pkg = o["package"] as? String, let t = o["type"] as? Int, let g = o["group"] as? Int,
+              let ih = (o["instance"] as? String).flatMap({ UInt64($0, radix: 16) }),
+              let size = o["size"] as? Int, let offs = o["offsets"] as? [Int] else { return nil }
+        return WavesPatch(package: pkg, type: UInt32(t), group: UInt32(g), instance: ih, size: size, offsets: offs)
+    }
+    // Décompression RefPack (QFS) d'EA.
+    func refpack(_ s: [UInt8]) -> [UInt8]? {
+        guard s.count > 5 else { return nil }
+        let big = s[0] & 0x80 != 0, n = big ? 4 : 3
+        var p = 2, size = 0
+        for i in 0..<n { size = size << 8 | Int(s[p+i]) }
+        p += n; if s[0] & 0x01 != 0 { p += n }
+        var out = [UInt8](); out.reserveCapacity(size)
+        func lit(_ k: Int) -> Bool { guard p + k <= s.count else { return false }; out.append(contentsOf: s[p..<p+k]); p += k; return true }
+        while p < s.count {
+            let c = Int(s[p]); var l = 0, off = 0
+            if c < 0x80 {
+                guard p + 1 < s.count else { return nil }
+                let b1 = Int(s[p+1]); p += 2; guard lit(c & 3) else { return nil }
+                l = ((c & 0x1c) >> 2) + 3; off = ((c & 0x60) << 3) + b1 + 1
+            } else if c < 0xC0 {
+                guard p + 2 < s.count else { return nil }
+                let b1 = Int(s[p+1]), b2 = Int(s[p+2]); p += 3; guard lit(b1 >> 6) else { return nil }
+                l = (c & 0x3f) + 4; off = ((b1 & 0x3f) << 8) + b2 + 1
+            } else if c < 0xE0 {
+                guard p + 3 < s.count else { return nil }
+                let b1 = Int(s[p+1]), b2 = Int(s[p+2]), b3 = Int(s[p+3]); p += 4; guard lit(c & 3) else { return nil }
+                l = ((c & 0x0c) << 6) + b3 + 5; off = ((c & 0x10) << 12) + (b1 << 8) + b2 + 1
+            } else if c < 0xFC {
+                p += 1; guard lit(((c & 0x1f) << 2) + 4) else { return nil }; continue
+            } else {
+                p += 1; guard lit(c & 3) else { return nil }; break
+            }
+            guard off <= out.count else { return nil }
+            for _ in 0..<l { out.append(out[out.count - off]) }
+        }
+        return out.count == size ? out : nil
+    }
+    // Lit une ressource d'un package DBPF 2.0 (index des Sims 3).
+    func readDBPF(_ path: String, type: UInt32, group: UInt32, instance: UInt64) -> [UInt8]? {
+        guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? fh.close() }
+        let h = [UInt8](fh.readData(ofLength: 96))
+        guard h.count == 96, h[0..<4] == [0x44,0x42,0x50,0x46][0..<4] else { return nil }
+        func u32(_ b: [UInt8], _ at: Int) -> UInt32 { UInt32(b[at]) | UInt32(b[at+1]) << 8 | UInt32(b[at+2]) << 16 | UInt32(b[at+3]) << 24 }
+        let count = Int(u32(h, 36)), ioff = UInt64(u32(h, 64)), isize = Int(u32(h, 44))
+        fh.seek(toFileOffset: ioff)
+        let ix = [UInt8](fh.readData(ofLength: isize)); var q = 0
+        func next() -> UInt32? { guard q + 4 <= ix.count else { return nil }; defer { q += 4 }; return u32(ix, q) }
+        guard let itype = next() else { return nil }
+        var const_ = [UInt32?](repeating: nil, count: 4)
+        for bit in 0..<4 where itype & (1 << bit) != 0 { const_[bit] = next() }
+        for _ in 0..<count {
+            var v = [UInt32](repeating: 0, count: 4)
+            for i in 0..<4 { if let c = const_[i] { v[i] = c } else { guard let x = next() else { return nil }; v[i] = x } }
+            guard let off = next(), var fsize = next(), let _ = next() else { return nil }
+            var comp: UInt32 = 0
+            if fsize & 0x80000000 != 0 { guard let cw = next() else { return nil }; comp = cw & 0xFFFF }
+            fsize &= 0x7fffffff
+            guard v[0] == type, v[1] == group, (UInt64(v[2]) << 32 | UInt64(v[3])) == instance else { continue }
+            fh.seek(toFileOffset: UInt64(off))
+            let raw = [UInt8](fh.readData(ofLength: Int(fsize)))
+            guard raw.count == Int(fsize) else { return nil }
+            if comp == 0xFFFF { return refpack(raw) }
+            if comp == 0x5A42 { return (try? (Data(raw) as NSData).decompressed(using: .zlib) as Data).map { [UInt8]($0) } }
+            return raw
+        }
+        return nil
+    }
+    // Écrit un package DBPF 2.0 à une ressource non compressée.
+    func writeDBPF(type: UInt32, group: UInt32, instance: UInt64, data: [UInt8]) -> Data {
+        func le(_ v: UInt32) -> [UInt8] { [UInt8(v & 0xff), UInt8(v >> 8 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 24)] }
+        var idx = le(0)
+        idx += le(type) + le(group) + le(UInt32(instance >> 32)) + le(UInt32(instance & 0xffffffff))
+        idx += le(96) + le(UInt32(data.count) | 0x80000000) + le(UInt32(data.count)) + [0, 0, 1, 0]
+        var h = [UInt8](repeating: 0, count: 96)
+        func put(_ at: Int, _ v: UInt32) { h.replaceSubrange(at..<at+4, with: le(v)) }
+        h.replaceSubrange(0..<4, with: [0x44,0x42,0x50,0x46]); put(4, 2); put(8, 0)
+        put(36, 1); put(44, UInt32(idx.count)); put(60, 3); put(64, UInt32(96 + data.count))
+        return Data(h + data + idx)
+    }
+    func applyWaves(_ contents: String, install: Bool) -> Bool {
+        guard let overrides = userOverrides() else { if !install { return true }; L(tr("Dossier Mods introuvable (lance le jeu une fois ?).", "Mods folder not found (launch the game once first).")); return false }
+        let dst = (overrides as NSString).appendingPathComponent(wavesFile)
+        let fm = FileManager.default
+        if !install {
+            if fm.fileExists(atPath: dst) { try? fm.removeItem(atPath: dst); L(tr("Vagues de l'océan : mod retiré.", "Ocean waves: mod removed.")) }
+            return true
+        }
+        guard let wp = wavesPatch() else { L(tr("Données des vagues absentes du bundle.", "Ocean waves data missing from the app bundle.")); return false }
+        let src = (contents as NSString).appendingPathComponent(wp.package)
+        guard var fx = readDBPF(src, type: wp.type, group: wp.group, instance: wp.instance) else {
+            L(tr("Vagues de l'océan : table des effets introuvable dans \((wp.package as NSString).lastPathComponent).", "Ocean waves: effects table not found in \((wp.package as NSString).lastPathComponent).")); return false
+        }
+        guard fx.count == wp.size, wp.offsets.allSatisfy({ $0 < fx.count && fx[$0] == 1 }) else {
+            L(tr("Vagues de l'océan : INCOMPATIBLE avec ta version du jeu (table des effets différente) : rien installé.", "Ocean waves: incompatible with this game version (different effects table); nothing installed.")); return false
+        }
+        for o in wp.offsets { fx[o] = 0 }
+        do {
+            try fm.createDirectory(atPath: overrides, withIntermediateDirectories: true)
+            try writeDBPF(type: wp.type, group: wp.group, instance: wp.instance, data: fx).write(to: URL(fileURLWithPath: dst), options: .atomic)
+        } catch { L(tr("Vagues de l'océan : écriture impossible : \(error)", "Ocean waves: could not write: \(error)")); return false }
+        L(tr("Vagues de l'océan : mod créé (\(wp.offsets.count) particules corrigées).", "Ocean waves: mod built (\(wp.offsets.count) particles fixed)."))
+        return true
+    }
+
     // MARK: Shaders (patch à plages vérifiées)
     func hexToBytes(_ s: String) -> [UInt8] {
         var out = [UInt8](); out.reserveCapacity(s.count/2)
@@ -749,14 +926,16 @@ final class Engine: ObservableObject {
             else { self.revertNative(contents) } // aucun natif coché => on nettoie le natif
             let anyPkg = self.packageFiles.keys.contains { self.enabled[$0] ?? false }
             let anyOvr = self.overrideFiles.keys.contains { self.enabled[$0] ?? false }
-            let modsReady = !(anyPkg || anyOvr) || self.ensureModsSetup()
+            let wavesOn = self.enabled["oceanwaves"] ?? false
+            let modsReady = !(anyPkg || anyOvr || wavesOn) || self.ensureModsSetup()
             if !modsReady { ok = false }
             for id in self.packageFiles.keys where modsReady || !(self.enabled[id] ?? false) { ok = self.applyPackage(id, install: self.enabled[id] ?? false) && ok }
             for id in self.overrideFiles.keys where modsReady || !(self.enabled[id] ?? false) { ok = self.applyOverride(id, install: self.enabled[id] ?? false) && ok }
+            if modsReady || !wavesOn { ok = self.applyWaves(contents, install: wavesOn) && ok }
             // sunreflect s'applique par-dessus frostwindows (plages communes) : retiré avant, posé après.
             // Il partage des octets avec frostwindows et redpool : toujours retiré d'abord, reposé à la fin.
             let sunOn = (self.enabled["sunreflect"] ?? false) && (self.enabled["frostwindows"] ?? false) && (self.enabled["redpool"] ?? false)
-            if (self.enabled["sunreflect"] ?? false) && !sunOn { self.L(tr("Éclairage bleuté : nécessite « Vitres givrées » et « Correction piscines rouges », non appliqué.", "Bluish lighting: requires \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools fix\u{201D}; not applied.")); ok = false }
+            if (self.enabled["sunreflect"] ?? false) && !sunOn { self.L(tr("Éclairage bleuté : nécessite « Vitres givrées qui clignotent » et « Piscines rouges », non appliqué.", "Bluish lighting: requires \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools\u{201D}; not applied.")); ok = false }
             ok = self.removeSunReflect(contents) && ok
             // Ancien « Correction flash rose » (1.0 à 1.5.2) : ne corrigeait rien et neutralisait un shader d'objets normal.
             // Retiré automatiquement ; le vrai flash rouge est corrigé par « Flash rouge sur les gros lots » (natif).
@@ -816,6 +995,7 @@ final class Engine: ObservableObject {
             self.revertNative(contents)
             for id in self.packageFiles.keys { ok = self.applyPackage(id, install: false) && ok }
             for id in self.overrideFiles.keys { ok = self.applyOverride(id, install: false) && ok }
+            ok = self.applyWaves(contents, install: false) && ok
             ok = self.removeSunReflect(contents) && ok
             for id in ["frostwindows","redflash","redpool"] { ok = self.patchShader(contents, id, install: false) && ok }
             for c in self.configPatches { ok = self.patchConfig(contents, c.json, install: false) && ok }
@@ -831,15 +1011,6 @@ final class Engine: ObservableObject {
 
 // MARK: - UI
 
-func sectionTitle(_ k: FixKind) -> String {
-    switch k {
-    case .native: return tr("AFFICHAGE", "DISPLAY")
-    case .package, .override_: return tr("MODS", "MODS")
-    case .shader: return tr("SHADERS", "SHADERS")
-    case .config: return tr("RÉGLAGES DU JEU", "GAME SETTINGS")
-    case .launcher: return tr("LANCEUR", "LAUNCHER")
-    }
-}
 // Hauteur adaptée à l'écran (MacBook 13–14 pouces compris), la liste des correctifs défile si besoin.
 let windowHeight: CGFloat = {
     let avail = NSScreen.main?.visibleFrame.height ?? 800
@@ -865,18 +1036,8 @@ struct ContentView: View {
     @State private var selectedSection = 0
     private let blue = Color(red: 0.05, green: 0.27, blue: 0.46)
     private let green = Color(red: 0.29, green: 0.61, blue: 0.12)
-    private let sections = [tr("Affichage", "Display"), tr("Mods", "Mods"), tr("Graphismes", "Graphics"), tr("Réglages", "Settings"), tr("Lanceur", "Launcher")]
-    private let icons = ["display", "puzzlepiece.extension", "sparkles", "slider.horizontal.3", "play.rectangle"]
-
-    private func sectionIndex(_ kind: FixKind) -> Int {
-        switch kind {
-        case .native: return 0
-        case .package, .override_: return 1
-        case .shader: return 2
-        case .config: return 3
-        case .launcher: return 4
-        }
-    }
+    private let sections = Category.allCases
+    private let gameplaySection = Category.gameplay.rawValue
 
     var body: some View {
         VStack(spacing: 0) {
@@ -901,8 +1062,8 @@ struct ContentView: View {
                     ForEach(0..<sections.count, id: \.self) { index in
                         Button(action: { selectedSection = index }) {
                             HStack(spacing: 10) {
-                                Image(systemName: icons[index]).frame(width: 18)
-                                Text(sections[index]).font(.system(size: 13, weight: selectedSection == index ? .bold : .medium))
+                                Image(systemName: sections[index].icon).frame(width: 18)
+                                Text(sections[index].title).font(.system(size: 13, weight: selectedSection == index ? .bold : .medium))
                                 Spacer(minLength: 0)
                             }.padding(.horizontal, 12).padding(.vertical, 10)
                                 .foregroundColor(selectedSection == index ? .white : blue)
@@ -917,7 +1078,7 @@ struct ContentView: View {
                             .foregroundColor(blue).background(showLog ? Color.white.opacity(0.8) : Color.clear).cornerRadius(7)
                     }.buttonStyle(.plain)
                 }
-                .padding(12).frame(width: 170).frame(maxHeight: .infinity, alignment: .top)
+                .padding(12).frame(width: 190).frame(maxHeight: .infinity, alignment: .top)
                 .background(Color(red: 0.85, green: 0.92, blue: 0.95))
 
                 VStack(alignment: .leading, spacing: 14) {
@@ -931,18 +1092,20 @@ struct ContentView: View {
                     }
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(sections[selectedSection]).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(blue)
-                            Text(tr("Coche les correctifs à appliquer à ton jeu.", "Select the fixes to apply to your game.")).font(.system(size: 12)).foregroundColor(Color(red: 0.28, green: 0.34, blue: 0.38))
+                            Text(sections[selectedSection].title).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(blue)
+                            Text(sections[selectedSection].subtitle + " " + tr("Coche les correctifs à appliquer.", "Select the fixes to apply.")).font(.system(size: 12)).foregroundColor(Color(red: 0.28, green: 0.34, blue: 0.38))
                         }
                         Spacer()
                     }
                     ScrollView {
                         VStack(spacing: 0) {
-                            ForEach(FIXES.filter { sectionIndex($0.kind) == selectedSection }) { fix in
+                            ForEach(FIXES.filter { $0.category.rawValue == selectedSection }) { fix in
                                 VStack(alignment: .leading, spacing: 5) {
                                     Toggle(isOn: Binding(get: { eng.enabled[fix.id] ?? false }, set: { eng.enabled[fix.id] = $0 })) {
                                         HStack(spacing: 7) {
                                             Text(fix.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Color(red: 0.12, green: 0.17, blue: 0.20))
+                                            Text(methodLabel(fix.kind)).font(.system(size: 10, weight: .semibold)).foregroundColor(Color(red: 0.25, green: 0.38, blue: 0.47))
+                                                .padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 0.88, green: 0.93, blue: 0.96)).cornerRadius(4)
                                             if fix.beta {
                                                 Text(tr("bêta", "beta")).font(.system(size: 10, weight: .bold)).foregroundColor(Color(red: 0.48, green: 0.27, blue: 0.04))
                                                     .padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 1, green: 0.91, blue: 0.76)).cornerRadius(4)
@@ -968,7 +1131,7 @@ struct ContentView: View {
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12).background(Color.white)
                                 Divider().padding(.leading, 36).background(Color.white)
                             }
-                            if selectedSection == 1 {
+                            if selectedSection == gameplaySection {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(tr("MOD CONSEILLÉ", "RECOMMENDED MOD"))
                                         .font(.system(size: 11, weight: .bold)).foregroundColor(blue)
@@ -983,7 +1146,7 @@ struct ContentView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(selectedSection == 1 ? Color(red: 0.94, green: 0.97, blue: 0.98) : Color.white).cornerRadius(8)
+                    .background(selectedSection == gameplaySection ? Color(red: 0.94, green: 0.97, blue: 0.98) : Color.white).cornerRadius(8)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.78, green: 0.85, blue: 0.88)))
                     if showLog {
                         VStack(alignment: .leading, spacing: 5) {

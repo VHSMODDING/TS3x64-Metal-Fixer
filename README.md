@@ -35,38 +35,45 @@ If you experience crashes, graphical glitches, performance issues or unexpected 
 
 ## Included fixes
 
-### Display (native)
+Fixes are grouped by what they do. In the app, a small label next to each fix shows how it works: *native library* (code loaded into the game), *mod* (a package in your Mods folder), *mod built from your game*, *shader* (patched game shader), *game setting* (edited settings file) or *launcher*.
+
+### Screen
 
 - **Native macOS resolutions** adds display sizes such as 1512×982 and 1728×1117, including Apple Silicon screen sizes.
 - **Fullscreen** makes the game window cover the display.
 - **Anisotropic filtering** (beta) sharpens ground textures viewed at an angle.
 - **Triple buffering** (beta) aims to make rendering smoother.
+
+### Visual bugs
+
+- **Invisible ocean waves** brings back the animated waves placed along beaches (the `oceanSurf*` effects placed in Create a World) and the wakes of boats and the mermaid (Island Paradise), which use the same draw mode. These particles use a draw mode that paints them onto the water surface, and on Metal that mode draws nothing; only 113 of the game's 14,502 particle emitters use it. The fix reads the effects table from your own `DeltaBuild0.package`, switches those 113 emitters to the normal particle draw mode (one byte each), and saves the result as `TS3Mac_OceanWaves.package` in `Mods/Overrides`. No EA file is shipped with the app: it only contains the positions of the bytes to change, and it checks that every one of them has the expected value before writing anything. The waves blend into the water slightly less softly than on Windows. Because the package replaces the whole effects table, another mod that replaces that same table would conflict with it.
+- **Red flashing lots fix** stops large red triangles from flashing across the screen when zooming out on big lots or lots with many objects. The game has a per-object pass that draws every object in pure red (the red channel only, from the angle between the surface and the camera); it is meant for an internal off-screen image, but on Metal some of its draws end up in the visible image at high object counts. This pass uses a single shader in the whole game; the fix skips that shader's draws only. Everything else is drawn normally. It replaces the former *Pink flash fix* shader patch, which did not fix the flashes and disabled a normal object shader: **Apply** removes that old patch automatically.
 - **Disappearing terrain paint** keeps lot terrain paint visible while painting. On Mac, after each brush stroke the engine uploads a lot paint weight map that contains only the current stroke, so earlier paint vanished and the world ground showed through until the save was reloaded. The fix keeps a copy of the lot's paint weights and merges each upload with it: painted points of the upload are used, empty points keep the existing paint. Limitation: erased or undone paint stays visible until the save is reloaded (the save itself is correct).
 - **Walls holed by snowy roads** stops walls from showing the road behind them in winter. On Metal, the game draws an invisible depth pre-pass for snow-covered ground and roads at the wrong depth, so walls behind which a snowy road passes are not drawn. The fix skips only that pre-pass in the on-screen image. Snow and shadows are still drawn normally.
-- **Red flashing lots fix** stops large red triangles from flashing across the screen when zooming out on big lots or lots with many objects. The game has a per-object pass that draws every object in pure red (the red channel only, from the angle between the surface and the camera); it is meant for an internal off-screen image, but on Metal some of its draws end up in the visible image at high object counts. This pass uses a single shader in the whole game; the fix skips that shader's draws only. Everything else is drawn normally. It replaces the former *Pink flash fix* shader patch, which did not fix the flashes and disabled a normal object shader: **Apply** removes that old patch automatically.
-
-### Mods (packages)
-
-- **Ocean + insects clicking** restores interaction with the ocean and helps select insects, nanites and sea life. This is a package installed in the game's `Mods/Overrides` folder (migrated from `Packages` when applying). It replaces `UI.dll` and can conflict with other mods that do the same. If using Tiny UI Fix, install this fix first and then run or regenerate Tiny UI Fix. Remove older OceanPickFix or TS3MacInsectPick packages.
-- **Smooth Patch** installs the included Smooth Patch package for smoother gameplay. Credit: [LazyDuchess](https://modthesims.info/m/10124945).
-- **SF Font Bold** installs a macOS-style font override.
-- **Buggy EA eyelashes** removes the broken EA eyelash meshes with a default replacement installed in `Mods/Overrides`. Credit: [Slamyy](https://modthesims.info/m/10188588).
-
-### Shaders
-
-- **Red pools fix** corrects the red/pink appearance of pool water.
+- **Red pools** corrects the red/pink appearance of pool water.
 - **Flickering frosted windows** stops community building ("rabbit hole") windows from flickering in winter. The frosted-glass shaders are drawn opaque (frosted glass is already 95% opaque), which removes the order-dependent transparency blending that flickers on Metal. Frost and snow stay visible.
-- **Bluish lighting and reflections** removes the blue tint of the lighting, indoors and sometimes outdoors. Reflection cube maps are read as neutral grey; the sky ambient light (`DiffuseLightProbe`) keeps 20% of its colour and the lots' light maps (`LightMap`, `LightBasisMap0-3`) keep 15%, the rest becoming a slightly warm white. Requires **Flickering frosted windows** and **Red pools fix**, because they patch some of the same shaders.
+- **Buggy EA eyelashes** removes the broken EA eyelash meshes with a default replacement installed in `Mods/Overrides`. Credit: [Slamyy](https://modthesims.info/m/10188588).
 
 Shader fixes are applied only when the existing bytes match the expected game version; otherwise the file is left untouched.
 
-### Graphics settings
+### Light and colours
+
+- **Bluish lighting and reflections** removes the blue tint of the lighting, indoors and sometimes outdoors. Reflection cube maps are read as neutral grey; the sky ambient light (`DiffuseLightProbe`) keeps 20% of its colour and the lots' light maps (`LightMap`, `LightBasisMap0-3`) keep 15%, the rest becoming a slightly warm white. Requires **Flickering frosted windows** and **Red pools** (Visual bugs), because they patch some of the same shaders.
+- **Brighter interiors** (off by default) increases the light coming in through windows. It scales the width and height of rectangular window light sources, or the radius of circular ones, by 1.8–2.6 depending on the original size, after the light data loads. Downloaded windows that use a compatible light source are included. Other light types are unchanged, and the original package files are untouched. If you use *More Light Coming Through Windows*, remove it so the effects do not stack. The hook only accepts the tested Mac executable; on another build it does nothing.
+- **Remove bloom (glow) effect** edits the game's `GraphicsRules.sgr`: it adds `RenderPostProcessEnabled false` to the *On* setting of `AdvancedRendering`, which is the usual Windows tweak ([tutorial](https://www.tumblr.com/annythingsims/104662906911/the-sims-3-removing-bloom-effect)). The image is less washed out, but lamps and car headlights no longer glow and the heat haze in Egypt (World Adventures) disappears. Shadows and the other Advanced Rendering settings are unchanged. Off by default.
+
+### Performance
 
 - **Recommended graphics settings for Apple Silicon** edits the game's `GraphicsRules.sgr`: CPU level set to the highest tier, shadow maps 4096 instead of 2048, texture size threshold 4096, larger intermediate render textures (512/1024), more detailed Sim textures (2048, 2048, 1024, 512), a higher nearby object detail limit (400) and a resource memory cache of about 3.9 GB instead of 200 MB (`MemCacheBudgetValue` 4147483648, the largest value commonly used on Windows; the setting is a 32-bit number, so larger values such as 6 GB are truncated). This keeps more game resources in memory and reduces reloading when moving the camera or changing lots. For the Sim textures and object detail, set **Sim quality to Very High** in the game options.
 - **Recommended performance settings for Apple Silicon** edits the game's `Sims3.ini`: more processing time per frame for the simulation, background jobs, resource loading and texture compositing (`[Timeslices]`: SimService 20,20,40,75; JobManager 15,15,35,60; ResourceSystem and TextureCompositor 20,20,50,100, instead of 10,10,25,50), and a resource memory limit of about 3.9 GB (`MemoryUsageLimit` 4176855695, 20 MB by default). This is the configuration counterpart of Smooth Patch's native part, which does not exist on Mac.
-- **Remove bloom (glow) effect** edits the game's `GraphicsRules.sgr`: it adds `RenderPostProcessEnabled false` to the *On* setting of `AdvancedRendering`, which is the usual Windows tweak ([tutorial](https://www.tumblr.com/annythingsims/104662906911/the-sims-3-removing-bloom-effect)). The image is less washed out, but lamps and car headlights no longer glow and the heat haze in Egypt (World Adventures) disappears. Shadows and the other Advanced Rendering settings are unchanged. Off by default.
+- **Smooth Patch** installs the included Smooth Patch package for smoother gameplay. Credit: [LazyDuchess](https://modthesims.info/m/10124945).
 
 Each settings change is applied only if the file contains the expected original text, and the original file is backed up and restored by **Revert all**.
+
+### Gameplay and UI
+
+- **Ocean + insects clicking** restores interaction with the ocean and helps select insects, nanites and sea life. This is a package installed in the game's `Mods/Overrides` folder (migrated from `Packages` when applying). It replaces `UI.dll` and can conflict with other mods that do the same. If using Tiny UI Fix, install this fix first and then run or regenerate Tiny UI Fix. Remove older OceanPickFix or TS3MacInsectPick packages.
+- **SF Font Bold** installs a macOS-style font override.
 
 ### Launcher
 
@@ -90,8 +97,3 @@ This project is not affiliated with Electronic Arts. The Sims is a trademark of 
 ## License
 
 The project's original source code is licensed under the [MIT License](LICENSE), copyright © 2026 VHSmodding. Retain the copyright and license notice when redistributing it. Third-party code and bundled assets are subject to their respective authors' terms; the project license does not override them. Fishhook is distributed under its own [MIT license](dylib/FISHHOOK-LICENSE.txt).
-### Brighter interiors
-
-Optional native fix, disabled by default. Scales the width and height of rectangular window light sources, or the radius of circular window sources, by 1.8–2.6 depending on the original light source size, after LITE data loads. It changes the light source geometry; it does not multiply screen brightness or provide physically based lighting. Other light types are left unchanged. Custom content using window light types is included; a light override already enlarging these sources may produce an excessive result when combined.
-
-Restart the game after applying or disabling this option. The hook changes loaded resources only; original package files are untouched. It accepts only the tested Mac executable UUID and expected loader entry; incompatible binaries are skipped. Diagnostics are written to `/tmp/ts3-windowlight.log` when active. The live prototype confirmed doubled dimensions and received preliminary visual feedback; the packaged startup path and circular windows still need an in-game validation.
