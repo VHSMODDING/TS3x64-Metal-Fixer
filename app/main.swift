@@ -1287,7 +1287,16 @@ struct ContentView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.78, green: 0.85, blue: 0.88)))
                     if showLog {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(tr("Journal", "Log")).font(.system(size: 12, weight: .bold)).foregroundColor(blue)
+                            HStack(spacing: 8) {
+                                Text(tr("Journal", "Log")).font(.system(size: 12, weight: .bold)).foregroundColor(blue)
+                                Spacer()
+                                if eng.busy { ProgressView().scaleEffect(0.6).frame(height: 14) }
+                                else if let ok = eng.result {
+                                    Label(ok ? tr("Terminé", "Done") : tr("Échec", "Failed"),
+                                          systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .font(.system(size: 12, weight: .semibold)).foregroundColor(ok ? .green : .red)
+                                }
+                            }
                             ScrollView {
                                 Text(eng.log.isEmpty ? tr("Les opérations apparaîtront ici.", "Activity will appear here.") : eng.log)
                                     .font(.system(size: 11, design: .monospaced)).foregroundColor(Color(red: 0.25, green: 0.31, blue: 0.34))
@@ -1301,12 +1310,6 @@ struct ContentView: View {
                         Button(action: { showLog = true; eng.revertAll() }) { Text(tr("Tout annuler", "Revert all")).frame(minWidth: 170) }
                             .prominentButton(tint: Color(red: 0.93, green: 0.50, blue: 0.10)).controlSize(.large).disabled(eng.busy || eng.gamePath.isEmpty)
                         Spacer(minLength: 8)
-                        if eng.busy { ProgressView().scaleEffect(0.7) }
-                        else if let ok = eng.result {
-                            Label(ok ? tr("Terminé", "Done") : tr("Échec, voir le journal", "Failed, see log"),
-                                  systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .font(.system(size: 13, weight: .semibold)).foregroundColor(ok ? .green : .red)
-                        }
                         Button(action: { eng.launchGame() }) { Label(tr("Ouvrir EA app", "Open EA app"), systemImage: "play.fill") }
                             .prominentButton(tint: green).controlSize(.large).disabled(eng.busy)
                     }
