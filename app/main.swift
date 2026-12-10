@@ -1142,7 +1142,16 @@ struct ContentView: View {
                     Text(tr("Correctifs pour Les Sims 3 (64 bits et Metal)", "Fixes for The Sims 3 (64-bit and Metal)")).font(.system(size: 12, weight: .medium)).opacity(0.9)
                 }
                 Spacer()
-                Button(action: { showingAbout = true }) { Image(systemName: "questionmark.circle").font(.title2) }
+                Button(action: { showingAbout = true }) {
+                    HStack(spacing: 6) {
+                        Text("v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")).font(.system(size: 12, weight: .semibold, design: .rounded))
+                        Image(systemName: "questionmark.circle").font(.system(size: 15, weight: .semibold))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white.opacity(0.15)))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1))
+                    .contentShape(Capsule())
+                }
                     .buttonStyle(.plain).help(tr("À propos", "About"))
             }
             .foregroundColor(.white).padding(.horizontal, 22).padding(.vertical, 12)
