@@ -1375,6 +1375,19 @@ struct BrandLine: View {
     }
 }
 
+// Bouton à fond plein de couleur fixe (ne dépend ni de la couleur d'accent ni de la fenêtre active).
+struct FilledButton: ButtonStyle {
+    let color: Color
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+            .padding(.vertical, 7).frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 7).fill(color.opacity(configuration.isPressed ? 0.75 : 1)))
+            .opacity(enabled ? 1 : 0.5).contentShape(RoundedRectangle(cornerRadius: 7))
+    }
+}
+
 // Encadré Ko-fi (À propos et pop-up de remerciement).
 struct KofiSupport: View {
     private let violet = Color(red: 0.45, green: 0.28, blue: 0.68)
@@ -1389,7 +1402,7 @@ struct KofiSupport: View {
             }
             Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) } }) {
                 Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
-            }.prominentButton(tint: violet).controlSize(.large)
+            }.buttonStyle(FilledButton(color: violet))
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(red: 0.93, green: 0.90, blue: 0.98)).cornerRadius(8)
@@ -1408,9 +1421,9 @@ struct OtterSupport: View {
                     .font(.callout).foregroundColor(Color(red: 0.12, green: 0.30, blue: 0.17))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button(action: { if let u = URL(string: "https://ottershop.co.uk/products/donate-to-iosf") { NSWorkspace.shared.open(u) } }) {
+            Button(action: { if let u = URL(string: "https://ottershop.co.uk/products/donate-to-iosf?_su_rec=P6FgkTIsrzPG1xdSma5-zVwzRDEevBFncXkMyJ1z_dTm60kZN-g57CsWw-Lw39SmRCEpMB6NvHxZawLF9n4tEJHRQWXzj2gFzgmypMZDc9A_coqpUI6RZItbFRgLa8q_adnI6pScncrUyFiWhiL2V7mLIriRRM_CcRSjG-u4cZZsDvGhjh6zgaF_7jyko8d_KJdJB0F2VRq-h-6q-Xbi_WX0my_z9EsfAQfQjeOs5kWJWsn0WUjHZFshVo0waZHSvUoC-CBrNmgJEL4r9LuszsCpBAMYgbBL5Ur9x9oAjs7UKI26aefGrpi6M1fz-OuL51Erb9UgLWpUicr_R8UtL8emR8TbMn67XQ&_su_rec_id=0563a1ab-d2e9-4e58-b0b3-4e824ecb3a9d-1796917960&variant=55484897427839") { NSWorkspace.shared.open(u) } }) {
                 Text(tr("Donner pour les loutres", "Donate for otters")).frame(maxWidth: .infinity)
-            }.prominentButton(tint: green).controlSize(.large)
+            }.buttonStyle(FilledButton(color: green))
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(red: 0.89, green: 0.95, blue: 0.89)).cornerRadius(8)
