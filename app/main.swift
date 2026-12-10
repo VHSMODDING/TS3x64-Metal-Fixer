@@ -110,6 +110,7 @@ let FIXES: [Fix] = [
     Fix(id: "buffering", name: tr("Triple buffering","Triple buffering"), detail: tr("Rendu un peu plus fluide.","Slightly smoother rendering."), kind: .native, category: .screen, beta: true),
     // Bugs graphiques
     Fix(id: "oceanwaves", name: tr("Vagues de l'océan invisibles","Invisible ocean waves"), detail: tr("Les vagues posées le long des plages s'affichent à nouveau (corrige aussi les sillages des bateaux, qui utilisent le même rendu). Fabriqué à partir des fichiers de ton jeu.","Waves placed along beaches show up again (boat wakes, which use the same rendering, are fixed too). Built from your own game files."), kind: .generated, category: .visualBugs),
+    Fix(id: "posters", name: tr("Affiches et pubs des bâtiments","Posters and ads on buildings"), detail: tr("Les affiches de films du cinéma, les grands panneaux publicitaires et les enseignes des bâtiments communautaires s'affichent à nouveau au lieu d'un carré gris. Fabriqué à partir des fichiers de ton jeu.","Movie posters on the theatre, large billboards and signs on community buildings show up again instead of a grey square. Built from your own game files."), kind: .generated, category: .visualBugs),
     Fix(id: "redflashlots", name: tr("Flash rouge sur les gros lots","Red flashing lots fix"), detail: tr("Plus de grands triangles rouges sur l'écran quand on dézoome sur un lot chargé en objets.","No more large red triangles across the screen when zooming out on lots with many objects."), kind: .native, category: .visualBugs),
     Fix(id: "terrainpaint", name: tr("Peinture du terrain qui disparaît","Disappearing terrain paint"), detail: tr("La peinture du lot reste affichée après chaque coup de pinceau.","Lot paint stays visible after each brush stroke."), kind: .native, category: .visualBugs),
     Fix(id: "snowwalls", name: tr("Murs troués par les routes enneigées","Walls holed by snowy roads"), detail: tr("En hiver, les murs ne laissent plus voir la route derrière eux.","In winter, walls no longer show the road behind them."), kind: .native, category: .visualBugs),
@@ -138,9 +139,10 @@ let FIXES: [Fix] = [
 final class Engine: ObservableObject {
     @Published var gamePath: String = ""      // chemin du Sims3Launcher.app (ou The Sims 3.app)
     @Published var log: String = ""
-    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "redflashlots": true, "oceanwaves": true, "launcherfix": true]
+    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "redflashlots": true, "oceanwaves": true, "posters": true, "launcherfix": true]
     @Published var busy = false
     @Published var result: Bool? = nil   // fin de la dernière opération : true = OK, false = échec
+    @Published var showThanks = false    // pop-up de remerciement après « Appliquer » réussi
 
     var bundleRes: String { Bundle.main.resourcePath ?? "" }
     func bundledLibrary(_ name: String) -> String {
@@ -203,6 +205,8 @@ final class Engine: ObservableObject {
         if let overrides = userOverrides() {
             let on = fm.fileExists(atPath: (overrides as NSString).appendingPathComponent(wavesFile))
             DispatchQueue.main.async { self.enabled["oceanwaves"] = on }
+            let posters = fm.fileExists(atPath: (overrides as NSString).appendingPathComponent(postersFile))
+            DispatchQueue.main.async { self.enabled["posters"] = posters }
         }
         if var data = fm.contents(atPath: shaderPath(c)) {
             // L'éclairage (nouvelle ou ancienne version) recouvre des octets des autres correctifs :
@@ -710,48 +714,64 @@ final class Engine: ObservableObject {
         }
         return out.count == size ? out : nil
     }
+    struct ResKey: Hashable { let type: UInt32; let group: UInt32; let instance: UInt64 }
     // Lit une ressource d'un package DBPF 2.0 (index des Sims 3).
     func readDBPF(_ path: String, type: UInt32, group: UInt32, instance: UInt64) -> [UInt8]? {
-        guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+        let k = ResKey(type: type, group: group, instance: instance)
+        return readDBPF(path, keys: [k])[k]
+    }
+    // Lit plusieurs ressources d'un même package en un seul passage sur l'index.
+    func readDBPF(_ path: String, keys: Set<ResKey>) -> [ResKey: [UInt8]] {
+        var found = [ResKey: [UInt8]]()
+        guard !keys.isEmpty, let fh = FileHandle(forReadingAtPath: path) else { return found }
         defer { try? fh.close() }
         let h = [UInt8](fh.readData(ofLength: 96))
-        guard h.count == 96, h[0..<4] == [0x44,0x42,0x50,0x46][0..<4] else { return nil }
+        guard h.count == 96, h[0..<4] == [0x44,0x42,0x50,0x46][0..<4] else { return found }
         func u32(_ b: [UInt8], _ at: Int) -> UInt32 { UInt32(b[at]) | UInt32(b[at+1]) << 8 | UInt32(b[at+2]) << 16 | UInt32(b[at+3]) << 24 }
         let count = Int(u32(h, 36)), ioff = UInt64(u32(h, 64)), isize = Int(u32(h, 44))
         fh.seek(toFileOffset: ioff)
         let ix = [UInt8](fh.readData(ofLength: isize)); var q = 0
         func next() -> UInt32? { guard q + 4 <= ix.count else { return nil }; defer { q += 4 }; return u32(ix, q) }
-        guard let itype = next() else { return nil }
+        guard let itype = next() else { return found }
         var const_ = [UInt32?](repeating: nil, count: 4)
         for bit in 0..<4 where itype & (1 << bit) != 0 { const_[bit] = next() }
         for _ in 0..<count {
             var v = [UInt32](repeating: 0, count: 4)
-            for i in 0..<4 { if let c = const_[i] { v[i] = c } else { guard let x = next() else { return nil }; v[i] = x } }
-            guard let off = next(), var fsize = next(), let _ = next() else { return nil }
+            for i in 0..<4 { if let c = const_[i] { v[i] = c } else { guard let x = next() else { return found }; v[i] = x } }
+            guard let off = next(), var fsize = next(), let _ = next() else { return found }
             var comp: UInt32 = 0
-            if fsize & 0x80000000 != 0 { guard let cw = next() else { return nil }; comp = cw & 0xFFFF }
+            if fsize & 0x80000000 != 0 { guard let cw = next() else { return found }; comp = cw & 0xFFFF }
             fsize &= 0x7fffffff
-            guard v[0] == type, v[1] == group, (UInt64(v[2]) << 32 | UInt64(v[3])) == instance else { continue }
+            let key = ResKey(type: v[0], group: v[1], instance: UInt64(v[2]) << 32 | UInt64(v[3]))
+            guard keys.contains(key) else { continue }
             fh.seek(toFileOffset: UInt64(off))
             let raw = [UInt8](fh.readData(ofLength: Int(fsize)))
-            guard raw.count == Int(fsize) else { return nil }
-            if comp == 0xFFFF { return refpack(raw) }
-            if comp == 0x5A42 { return (try? (Data(raw) as NSData).decompressed(using: .zlib) as Data).map { [UInt8]($0) } }
-            return raw
+            guard raw.count == Int(fsize) else { continue }
+            if comp == 0xFFFF { found[key] = refpack(raw) }
+            else if comp == 0x5A42 { found[key] = (try? (Data(raw) as NSData).decompressed(using: .zlib) as Data).map { [UInt8]($0) } }
+            else { found[key] = raw }
+            if found.count == keys.count { break }
         }
-        return nil
+        return found
     }
     // Écrit un package DBPF 2.0 à une ressource non compressée.
     func writeDBPF(type: UInt32, group: UInt32, instance: UInt64, data: [UInt8]) -> Data {
+        writeDBPF([(ResKey(type: type, group: group, instance: instance), data)])
+    }
+    // Écrit un package DBPF 2.0 de plusieurs ressources non compressées.
+    func writeDBPF(_ items: [(ResKey, [UInt8])]) -> Data {
         func le(_ v: UInt32) -> [UInt8] { [UInt8(v & 0xff), UInt8(v >> 8 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 24)] }
-        var idx = le(0)
-        idx += le(type) + le(group) + le(UInt32(instance >> 32)) + le(UInt32(instance & 0xffffffff))
-        idx += le(96) + le(UInt32(data.count) | 0x80000000) + le(UInt32(data.count)) + [0, 0, 1, 0]
+        var idx = le(0), body = [UInt8]()
+        for (k, data) in items {
+            idx += le(k.type) + le(k.group) + le(UInt32(k.instance >> 32)) + le(UInt32(k.instance & 0xffffffff))
+            idx += le(UInt32(96 + body.count)) + le(UInt32(data.count) | 0x80000000) + le(UInt32(data.count)) + [0, 0, 1, 0]
+            body += data
+        }
         var h = [UInt8](repeating: 0, count: 96)
         func put(_ at: Int, _ v: UInt32) { h.replaceSubrange(at..<at+4, with: le(v)) }
         h.replaceSubrange(0..<4, with: [0x44,0x42,0x50,0x46]); put(4, 2); put(8, 0)
-        put(36, 1); put(44, UInt32(idx.count)); put(60, 3); put(64, UInt32(96 + data.count))
-        return Data(h + data + idx)
+        put(36, UInt32(items.count)); put(44, UInt32(idx.count)); put(60, 3); put(64, UInt32(96 + body.count))
+        return Data(h + body + idx)
     }
     func applyWaves(_ contents: String, install: Bool) -> Bool {
         guard let overrides = userOverrides() else { if !install { return true }; L(tr("Dossier Mods introuvable (lance le jeu une fois ?).", "Mods folder not found (launch the game once first).")); return false }
@@ -775,6 +795,66 @@ final class Engine: ObservableObject {
             try writeDBPF(type: wp.type, group: wp.group, instance: wp.instance, data: fx).write(to: URL(fileURLWithPath: dst), options: .atomic)
         } catch { L(tr("Vagues de l'océan : écriture impossible : \(error)", "Ocean waves: could not write: \(error)")); return false }
         L(tr("Vagues de l'océan : mod créé (\(wp.offsets.count) particules corrigées).", "Ocean waves: mod built (\(wp.offsets.count) particles fixed)."))
+        return true
+    }
+
+    // MARK: Affiches et pubs des bâtiments (mod fabriqué à partir du jeu du joueur)
+    // Les modèles des rabbit holes (cinéma, panneaux, enseignes) désignent leurs affiches comme des « pubs en jeu »
+    // (type 0x8FFB80F6), jamais chargées sur Mac : le moteur met un carré gris 16×16 à la place. On copie ces modèles
+    // en désignant les images comme des textures ordinaires (0x00B2D882), et on ajoute les images re-typées.
+    // posters_patch.json ne contient que les clés des ressources et la position des octets à changer.
+    let postersFile = "TS3Mac_Affiches.package"
+    func applyPosters(_ contents: String, install: Bool) -> Bool {
+        guard let overrides = userOverrides() else { if !install { return true }; L(tr("Dossier Mods introuvable (lance le jeu une fois ?).", "Mods folder not found (launch the game once first).")); return false }
+        let dst = (overrides as NSString).appendingPathComponent(postersFile)
+        let fm = FileManager.default
+        if !install {
+            if fm.fileExists(atPath: dst) { try? fm.removeItem(atPath: dst); L(tr("Affiches des bâtiments : mod retiré.", "Building posters: mod removed.")) }
+            return true
+        }
+        let p = (bundleRes as NSString).appendingPathComponent("posters_patch.json")
+        guard let d = fm.contents(atPath: p), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let from = (o["from"] as? Int).map({ UInt32($0) }), let to = (o["to"] as? Int).map({ UInt32($0) }),
+              let models = o["models"] as? [[String: Any]], let images = o["images"] as? [[String: Any]] else {
+            L(tr("Données des affiches absentes du bundle.", "Poster data missing from the app bundle.")); return false
+        }
+        struct Item { let pkg: String; let key: ResKey; let size: Int; let offsets: [Int]; let image: Bool }
+        var items = [Item]()
+        for m in models {
+            guard let pkg = m["package"] as? String, let t = m["type"] as? Int, let g = m["group"] as? Int,
+                  let i = (m["instance"] as? String).flatMap({ UInt64($0, radix: 16) }), let n = m["size"] as? Int, let offs = m["offsets"] as? [Int] else { continue }
+            items.append(Item(pkg: pkg, key: ResKey(type: UInt32(t), group: UInt32(g), instance: i), size: n, offsets: offs, image: false))
+        }
+        for m in images {
+            guard let pkg = m["package"] as? String, let g = m["group"] as? Int,
+                  let i = (m["instance"] as? String).flatMap({ UInt64($0, radix: 16) }), let n = m["size"] as? Int else { continue }
+            items.append(Item(pkg: pkg, key: ResKey(type: from, group: UInt32(g), instance: i), size: n, offsets: [], image: true))
+        }
+        func le(_ v: UInt32) -> [UInt8] { [UInt8(v & 0xff), UInt8(v >> 8 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 24)] }
+        let fromLE = le(from), toLE = le(to)
+        var out = [(ResKey, [UInt8])](), skipped = 0, imgCount = 0, modelCount = 0
+        for (pkg, group) in Dictionary(grouping: items, by: { $0.pkg }).sorted(by: { $0.key < $1.key }) {
+            let path = (contents as NSString).appendingPathComponent(pkg)
+            let got = readDBPF(path, keys: Set(group.map { $0.key }))
+            for it in group {
+                guard var data = got[it.key], data.count == it.size,
+                      it.offsets.allSatisfy({ $0 + 4 <= data.count && Array(data[$0..<$0+4]) == fromLE }),
+                      !it.image || data.starts(with: [0x44,0x44,0x53,0x20]) else { skipped += 1; continue }
+                for off in it.offsets { data.replaceSubrange(off..<off+4, with: toLE) }
+                out.append((it.image ? ResKey(type: to, group: it.key.group, instance: it.key.instance) : it.key, data))
+                if it.image { imgCount += 1 } else { modelCount += 1 }
+            }
+        }
+        // Sans images ou sans modèles, le mod ne sert à rien : version du jeu différente.
+        guard imgCount > 0, modelCount > 0 else {
+            L(tr("Affiches des bâtiments : INCOMPATIBLE avec ta version du jeu : rien installé.", "Building posters: incompatible with this game version; nothing installed.")); return false
+        }
+        if skipped > 0 { L(tr("Affiches des bâtiments : \(skipped) ressources différentes de celles attendues, ignorées.", "Building posters: \(skipped) resources differ from the expected ones; skipped.")) }
+        do {
+            try fm.createDirectory(atPath: overrides, withIntermediateDirectories: true)
+            try writeDBPF(out).write(to: URL(fileURLWithPath: dst), options: .atomic)
+        } catch { L(tr("Affiches des bâtiments : écriture impossible : \(error)", "Building posters: could not write: \(error)")); return false }
+        L(tr("Affiches des bâtiments : mod créé (\(modelCount) modèles, \(imgCount) images).", "Building posters: mod built (\(modelCount) models, \(imgCount) images)."))
         return true
     }
 
@@ -937,11 +1017,13 @@ final class Engine: ObservableObject {
             let anyPkg = self.packageFiles.keys.contains { self.enabled[$0] ?? false }
             let anyOvr = self.overrideFiles.keys.contains { self.enabled[$0] ?? false }
             let wavesOn = self.enabled["oceanwaves"] ?? false
-            let modsReady = !(anyPkg || anyOvr || wavesOn) || self.ensureModsSetup()
+            let postersOn = self.enabled["posters"] ?? false
+            let modsReady = !(anyPkg || anyOvr || wavesOn || postersOn) || self.ensureModsSetup()
             if !modsReady { ok = false }
             for id in self.packageFiles.keys where modsReady || !(self.enabled[id] ?? false) { ok = self.applyPackage(id, install: self.enabled[id] ?? false) && ok }
             for id in self.overrideFiles.keys where modsReady || !(self.enabled[id] ?? false) { ok = self.applyOverride(id, install: self.enabled[id] ?? false) && ok }
             if modsReady || !wavesOn { ok = self.applyWaves(contents, install: wavesOn) && ok }
+            if modsReady || !postersOn { ok = self.applyPosters(contents, install: postersOn) && ok }
             // sunreflect s'applique par-dessus frostwindows (plages communes) : retiré avant, posé après.
             // Il partage des octets avec frostwindows et redpool : toujours retiré d'abord, reposé à la fin.
             let sunOn = (self.enabled["sunreflect"] ?? false) && (self.enabled["frostwindows"] ?? false) && (self.enabled["redpool"] ?? false)
@@ -964,7 +1046,7 @@ final class Engine: ObservableObject {
             self.clearCaches()
             self.L(ok ? tr("Terminé. Relance le jeu pour voir les changements.", "Done. Restart the game to see the changes.")
                       : tr("Échec : au moins un correctif n'a pas pu être appliqué (voir ci-dessus).", "Failed: at least one fix could not be applied (see above)."))
-            let r = ok; DispatchQueue.main.async { self.busy = false; self.result = r }
+            let r = ok; DispatchQueue.main.async { self.busy = false; self.result = r; if r { self.showThanks = true } }
         }
     }
 
@@ -1006,6 +1088,7 @@ final class Engine: ObservableObject {
             for id in self.packageFiles.keys { ok = self.applyPackage(id, install: false) && ok }
             for id in self.overrideFiles.keys { ok = self.applyOverride(id, install: false) && ok }
             ok = self.applyWaves(contents, install: false) && ok
+            ok = self.applyPosters(contents, install: false) && ok
             ok = self.removeSunReflect(contents) && ok
             for id in ["frostwindows","redflash","redpool"] { ok = self.patchShader(contents, id, install: false) && ok }
             for c in self.configPatches { ok = self.patchConfig(contents, c.json, install: false) && ok }
@@ -1225,6 +1308,7 @@ struct ContentView: View {
         .preferredColorScheme(.light)
         .onAppear { eng.autodetect() }
         .sheet(isPresented: $showingAbout) { AboutView(show: $showingAbout) }
+        .sheet(isPresented: $eng.showThanks) { ThanksView(show: $eng.showThanks) }
     }
 
     func pick() {
@@ -1268,6 +1352,29 @@ struct AboutView: View {
             }
         }
         .padding(20).frame(width: 440)
+    }
+}
+
+// Pop-up affichée quand « Appliquer les correctifs » a réussi.
+struct ThanksView: View {
+    @Binding var show: Bool
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "heart.fill").font(.system(size: 34)).foregroundColor(Color(red: 0.86, green: 0.25, blue: 0.33))
+            Text(tr("Correctifs appliqués !", "Fixes applied!")).font(.title2.bold())
+            Text(tr("Merci beaucoup d'utiliser TS3 Mac Fixer, cela a été un très long travail ! Envisagez de me soutenir si vous le pouvez :-)",
+                    "Thank you so much for using TS3 Mac Fixer, it has been a very long piece of work! Please consider supporting me if you can :-)"))
+                .font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 8) {
+                Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) }; show = false }) {
+                    Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
+                }.prominentButton().controlSize(.large)
+                Button(action: { show = false }) {
+                    Text(tr("Fermer","Close")).frame(maxWidth: .infinity)
+                }.controlSize(.large).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(24).frame(width: 400)
     }
 }
 
