@@ -1,3 +1,7 @@
+## TS3 Mac Fixer 1.6.0
+
+- New: **In-game colours** (beta, off by default, Apple Silicon Macs only), in **Light and colours**. Changes the look of the picture while you play, with six styles: **Original colours**, **HD** (sharper, more detailed picture with more depth), **Vivid**, **Cartoon**, **Black and white** and **Sepia**. In game, press **Control + Option + C** to switch to the next style; after Sepia it goes back to the original colours. The style's name is announced (in French on a French Mac, in English otherwise) and your choice is kept for your next sessions. The filter is drawn on the 3D scene only: the game's interface keeps its colours. Screenshots taken with the game's own camera do not show the style; use the Mac's screenshots (Command + Shift + 3 or 4) to keep it. **Revert all** removes it.
+
 ## TS3 Mac Fixer 1.5.4
 
 - New: **Invisible ocean waves**, on by default. The animated waves placed along beaches show up again. On Metal, the particle draw mode that paints them onto the water surface draws nothing. Boat and mermaid wakes (Island Paradise) use the same draw mode and are fixed the same way. The app reads the effects table from your own game, switches the 113 affected particle emitters to the normal draw mode, and saves the result in `Mods/Overrides`. No EA file is included. **Revert all** removes it.

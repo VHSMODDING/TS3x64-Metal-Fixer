@@ -8,6 +8,14 @@ import AppKit
 
 let appIsEnglish: Bool = (Locale.preferredLanguages.first ?? "fr").lowercased().hasPrefix("en")
 func tr(_ fr: String, _ en: String) -> String { appIsEnglish ? en : fr }
+// Vrai sur un Mac Apple Silicon, même si l'app tourne sous Rosetta.
+let isAppleSilicon: Bool = {
+    var v: Int32 = 0; var n = MemoryLayout<Int32>.size
+    return sysctlbyname("hw.optional.arm64", &v, &n, nil, 0) == 0 && v == 1
+}()
+// Correctifs qui demandent un GPU Apple (framebuffer fetch).
+let appleSiliconOnly: Set<String> = ["colors"]
+func fixAvailable(_ id: String) -> Bool { isAppleSilicon || !appleSiliconOnly.contains(id) }
 // Liens Markdown [texte](url) cliquables sur macOS 12+ ; sur Big Sur (macOS 11), SwiftUI ne lit pas
 // le Markdown d'une String : on retire la syntaxe et le texte reste lisible.
 func md(_ s: String) -> Text {
@@ -111,6 +119,7 @@ let FIXES: [Fix] = [
     // Lumière et couleurs
     Fix(id: "sunreflect", name: tr("Éclairage et reflets bleutés","Bluish lighting and reflections"), detail: tr("Lumière et reflets de couleur naturelle au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que les correctifs « Vitres givrées qui clignotent » et « Piscines rouges » (Bugs graphiques) soient aussi actifs.","Natural-coloured light and reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools\u{201D} fixes (Visual bugs) to be active too."), kind: .shader, category: .lighting),
     Fix(id: "windowlight", name: tr("Intérieurs moins sombres", "Brighter interiors"), detail: tr("Renforce la lumière entrant par les fenêtres, y compris les fenêtres téléchargées utilisant une source lumineuse compatible. Intensité adaptée à la taille.", "Increases window light, including downloaded windows using a compatible light source. Adjusted to window size."), kind: .native, category: .lighting),
+    Fix(id: "colors", name: tr("Couleurs en jeu", "In-game colours"), detail: tr("Change le rendu de l'image pendant la partie : HD, éclatant, cartoon, noir et blanc ou sépia. Le style se change en jeu au clavier.", "Changes the look of the picture while you play: HD, vivid, cartoon, black and white or sepia. Switch styles in game with the keyboard."), kind: .native, category: .lighting, beta: true),
     Fix(id: "nobloom", name: tr("Supprimer l'effet bloom (halo lumineux)","Remove bloom (glow) effect"), detail: tr("Image moins voilée. Retire aussi le halo des lampes et des phares, et la brume de chaleur en Égypte.","Less washed-out image. Also removes the glow of lamps and headlights, and the heat haze in Egypt."), kind: .config, category: .lighting),
     // Performances
     Fix(id: "gfxrules", name: tr("Paramètres graphiques conseillés pour Apple Silicon","Recommended graphics settings for Apple Silicon"), detail: tr("Ombres plus fines, Sims et objets plus détaillés, mémoire de ressources ~4 Go. Mets la qualité des Sims sur Très élevée dans les options du jeu.","Finer shadows, more detailed Sims and objects, ~4 GB resource memory. Set Sim quality to Very High in the game options."), kind: .config, category: .performance),
@@ -168,15 +177,16 @@ final class Engine: ObservableObject {
         let macos = (c as NSString).appendingPathComponent("MacOS")
         let hasDylib = fm.fileExists(atPath: (macos as NSString).appendingPathComponent("libts3fix.dylib"))
         var full = false, res = false
-        var aniso = false, buffering = false, snow = false, paint = false, windowLight = false, redFlash = false
+        var aniso = false, buffering = false, snow = false, paint = false, windowLight = false, redFlash = false, colors = false
         if hasDylib, let conf = try? String(contentsOfFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), encoding: .utf8) {
             full = conf.contains("fullscreen=1"); res = conf.contains("resolution=1")
             aniso = conf.contains("aniso=1"); buffering = conf.contains("buffering=1")
             windowLight = conf.contains("windowlight=1"); snow = conf.contains("snowfix=1"); paint = conf.contains("paintfix=1"); redFlash = conf.contains("redfix=1")
+            colors = conf.contains("toon=1")
         } else if hasDylib { full = true; res = true; aniso = true; buffering = true }
         let (f,r,a,bf,sw,tp,wl) = (full,res,aniso,buffering,snow,paint,windowLight)
         DispatchQueue.main.async { self.enabled["fullscreen"] = f; self.enabled["resolution"] = r; self.enabled["aniso"] = a; self.enabled["buffering"] = bf; self.enabled["snowwalls"] = sw; self.enabled["terrainpaint"] = tp; self.enabled["windowlight"] = wl }
-        let rfl = redFlash; DispatchQueue.main.async { self.enabled["redflashlots"] = rfl }
+        let rfl = redFlash, col = colors; DispatchQueue.main.async { self.enabled["redflashlots"] = rfl; self.enabled["colors"] = col }
         if let mods = userMods() {
             for (id, file) in packageFiles {
                 let on = fm.fileExists(atPath: (mods as NSString).appendingPathComponent(file))
@@ -415,7 +425,7 @@ final class Engine: ObservableObject {
         }
     }
 
-    let nativeIds = ["resolution","fullscreen","aniso","buffering","snowwalls","terrainpaint","windowlight","redflashlots"]
+    let nativeIds = ["resolution","fullscreen","aniso","buffering","snowwalls","terrainpaint","windowlight","redflashlots","colors"]
     func applyNative(_ contents: String) -> Bool {
         let fm = FileManager.default
         let macos = (contents as NSString).appendingPathComponent("MacOS")
@@ -427,7 +437,7 @@ final class Engine: ObservableObject {
         backupOnce(contents)
         // config dans le dossier utilisateur (PAS dans MacOS/, sinon codesign refuse le bundle)
         func b(_ id: String) -> Int { (enabled[id] ?? false) ? 1 : 0 }
-        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\nbuffering=\(b("buffering"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nredfix=\(b("redflashlots"))\nss=0\n"
+        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\nbuffering=\(b("buffering"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nredfix=\(b("redflashlots"))\ntoon=\(fixAvailable("colors") ? b("colors") : 0)\nss=0\n"
         try? conf.write(toFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), atomically: true, encoding: .utf8)
         // nettoyer un éventuel ancien conf mal placé
         try? FileManager.default.removeItem(atPath: (macos as NSString).appendingPathComponent("ts3fixes.conf"))
@@ -1101,20 +1111,55 @@ struct ContentView: View {
                         VStack(spacing: 0) {
                             ForEach(FIXES.filter { $0.category.rawValue == selectedSection }) { fix in
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Toggle(isOn: Binding(get: { eng.enabled[fix.id] ?? false }, set: { eng.enabled[fix.id] = $0 })) {
+                                    Toggle(isOn: Binding(get: { fixAvailable(fix.id) && (eng.enabled[fix.id] ?? false) }, set: { eng.enabled[fix.id] = $0 })) {
                                         HStack(spacing: 7) {
                                             Text(fix.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Color(red: 0.12, green: 0.17, blue: 0.20))
                                             Text(methodLabel(fix.kind)).font(.system(size: 10, weight: .semibold)).foregroundColor(Color(red: 0.25, green: 0.38, blue: 0.47))
                                                 .padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 0.88, green: 0.93, blue: 0.96)).cornerRadius(4)
+                                            if !fixAvailable(fix.id) {
+                                                Text(tr("Uniquement compatible Apple Silicon", "Apple Silicon only")).font(.system(size: 10, weight: .bold)).foregroundColor(Color(red: 0.40, green: 0.40, blue: 0.42))
+                                                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 0.90, green: 0.90, blue: 0.91)).cornerRadius(4)
+                                            }
                                             if fix.beta {
                                                 Text(tr("bêta", "beta")).font(.system(size: 10, weight: .bold)).foregroundColor(Color(red: 0.48, green: 0.27, blue: 0.04))
                                                     .padding(.horizontal, 6).padding(.vertical, 2).background(Color(red: 1, green: 0.91, blue: 0.76)).cornerRadius(4)
                                             }
                                         }
-                                    }.toggleStyle(.checkbox)
+                                    }.toggleStyle(.checkbox).disabled(!fixAvailable(fix.id))
                                     if !fix.detail.isEmpty {
                                         md(fix.detail).font(.system(size: 12)).foregroundColor(Color(red: 0.30, green: 0.36, blue: 0.40))
                                             .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
+                                    }
+                                    if fix.id == "colors" {
+                                      Group {
+                                        VStack(alignment: .leading, spacing: 7) {
+                                            HStack(alignment: .top, spacing: 8) {
+                                                Image(systemName: "keyboard")
+                                                md(tr("En jeu, appuie sur **Ctrl + Option + C** pour passer au style suivant. Le nom du style est annoncé et ton choix est gardé pour les parties suivantes.", "In game, press **Control + Option + C** to switch to the next style; after Sepia it goes back to the game's original colours. The style's name is announced and your choice is kept for your next sessions."))
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                ForEach((tr("**Couleurs d'origine** : le rendu du jeu, sans filtre.  \n**HD** : image plus nette et plus détaillée, avec plus de relief et des couleurs justes.  \n**Éclatant** : couleurs vives et chaudes, image nette.  \n**Cartoon** : contours fins, couleurs chaudes et vives, dans l'esprit des Sims 4.  \n**Noir et blanc** : façon film argentique, contrasté.  \n**Sépia** : façon photo ancienne, tons bruns et crème.",
+                                                  "**Original colours**: the game's own picture, no filter.  \n**HD**: sharper, more detailed picture, with more depth and natural colours.  \n**Vivid**: bright, warm colours, sharp picture.  \n**Cartoon**: thin outlines, warm and bright colours, in the spirit of The Sims 4.  \n**Black and white**: film look, high contrast.  \n**Sepia**: old photo look, brown and cream tones.")).components(separatedBy: "  \n"), id: \.self) { line in md(line).fixedSize(horizontal: false, vertical: true) }
+                                            }
+                                                .fixedSize(horizontal: false, vertical: true).padding(.leading, 24)
+                                        }
+                                        .font(.system(size: 12))
+                                        .foregroundColor(Color(red: 0.15, green: 0.29, blue: 0.38))
+                                        .padding(9).frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(red: 0.88, green: 0.93, blue: 0.96)).cornerRadius(6)
+                                        .padding(.leading, 20)
+                                        HStack(alignment: .top, spacing: 8) {
+                                            Image(systemName: "exclamationmark.triangle.fill")
+                                            md(tr("**Attention :** l'appareil photo du jeu (captures d'écran faites dans le jeu) enregistre l'image sans le style choisi. Pour garder le style sur une capture, utilise celle du Mac : **Cmd + Maj + 3** ou **Cmd + Maj + 4**.", "**Note:** the game's own camera (screenshots taken in the game) saves the picture without the chosen style. To keep the style in a screenshot, use the Mac's: **Command + Shift + 3** or **Command + Shift + 4**."))
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .font(.system(size: 12))
+                                        .foregroundColor(Color(red: 0.48, green: 0.27, blue: 0.04))
+                                        .padding(9).frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(red: 1, green: 0.91, blue: 0.76)).cornerRadius(6)
+                                        .padding(.leading, 20)
+                                      }.opacity(fixAvailable(fix.id) ? 1 : 0.45)
                                     }
                                     if fix.id == "windowlight" {
                                         HStack(alignment: .top, spacing: 8) {

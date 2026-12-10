@@ -33,6 +33,7 @@ static void readConf(void){
     { int v; if(sscanf(line,"loadfix=%d",&v)==1) gLoadFix=v; if(sscanf(line,"audiodiag=%d",&v)==1) gAudioDiag=v;
       if(sscanf(line,"audiofix=%d",&v)==1) gAudioFix=v; if(sscanf(line,"audiobuf=%d",&v)==1) gAudioBuf=v;
       if(sscanf(line,"clearfix=%d",&v)==1) gClearFix=v; if(sscanf(line,"audioprio=%63[^\n]",gAudioPrio)!=1 && strncmp(line,"audioprio=",10)==0) gAudioPrio[0]=0; extern char gBoost[128]; extern int gAudioRec, gAudioLP; if(sscanf(line,"audiolp=%d",&v)==1) gAudioLP=v; if(sscanf(line,"uptrace=%d",&v)==1) gUpTrace=v; if(sscanf(line,"mtlval=%d",&v)==1) gMtlVal=v; if(sscanf(line,"depthclamp=%d",&v)==1) gDepthClamp=v; if(sscanf(line,"biastrace=%d",&v)==1) gBiasTrace=v; if(sscanf(line,"biasfix=%d",&v)==1) gBiasFix=v; if(sscanf(line,"stencilfix=%d",&v)==1) gStencilFix=v; if(sscanf(line,"drawskip=%d",&v)==1) gDrawSkip=v; { extern int gRedBisect; if(sscanf(line,"redbisect=%d",&v)==1) gRedBisect=v; { extern int gRedFix; if(sscanf(line,"redfix=%d",&v)==1) gRedFix=v; } extern int gBufDiag; if(sscanf(line,"bufdiag=%d",&v)==1) gBufDiag=v; } if(sscanf(line,"snowfix=%d",&v)==1) gSnowFix=v; if(sscanf(line,"winfix=%d",&v)==1) gWinFix=v; if(sscanf(line,"frostguard=%d",&v)==1) gFrostGuard=v; if(sscanf(line,"paintfix=%d",&v)==1) gPaintFix=v; if(sscanf(line,"audiorec=%d",&v)==1) gAudioRec=v; if(sscanf(line,"boost=%127[^\n]",gBoost)!=1 && strncmp(line,"boost=",6)==0) gBoost[0]=0; }
+    { extern int gToon, gTileFix, gToonDebug; int v; if(sscanf(line,"toon=%d",&v)==1) gToon=v; if(sscanf(line,"tilefix=%d",&v)==1) gTileFix=v; if(sscanf(line,"toondebug=%d",&v)==1) gToonDebug=v; }
     if(strstr(line,"metaltrace=0")) gMetalTrace=0; else if(strstr(line,"metaltrace=1")) gMetalTrace=1;
   }
   fclose(f);
@@ -105,6 +106,7 @@ __attribute__((constructor)) static void init(void){
   if(gUpTrace) TS3UpTraceInit();
   if(gBiasTrace||gBiasFix||gStencilFix) TS3DepthBiasInit();
   { extern int gRedFix; if(gDrawSkip||gSnowFix||gWinFix||gFrostGuard||gPaintFix||gRedFix) TS3DrawSkipInit(); }
+  { extern void TS3ToonInit(void); TS3ToonInit(); }
   { extern int gBufDiag; extern void TS3BufDiagInit(void); if(gBufDiag) TS3BufDiagInit(); }
   if(gLoadFix||gAudioDiag||gAudioFix||gClearFix||gAudioLP||gDepthClamp) TS3LabInit();
 }
