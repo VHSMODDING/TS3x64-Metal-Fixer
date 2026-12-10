@@ -1359,12 +1359,44 @@ struct AboutView: View {
                 Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) } }) {
                     Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
                 }.prominentButton().controlSize(.large)
+                OtterSupport().padding(.top, 4)
                 Button(action: { show = false }) {
                     Text(tr("Fermer","Close")).frame(maxWidth: .infinity)
                 }.controlSize(.large)
             }
+            BrandLine().padding(.top, 2)
         }
         .padding(20).frame(width: 440)
+    }
+}
+
+// Mention de marque, en bas de « À propos » et de la pop-up de remerciement.
+struct BrandLine: View {
+    var body: some View {
+        Text("TS3 Mac Fixer, a LutraLink\u{2122} product")
+            .font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+}
+
+// Encadré « soutenir la préservation des loutres » (À propos et pop-up de remerciement).
+struct OtterSupport: View {
+    private let green = Color(red: 0.16, green: 0.45, blue: 0.24)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                Text("🦦🌿").font(.system(size: 26))
+                Text(tr("Tu peux aussi faire un don pour préserver les loutres et leurs précieux écosystèmes.",
+                        "You can also donate to help protect otters and their precious ecosystems."))
+                    .font(.callout).foregroundColor(Color(red: 0.12, green: 0.30, blue: 0.17))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(action: { if let u = URL(string: "https://ottershop.co.uk/products/donate-to-iosf") { NSWorkspace.shared.open(u) } }) {
+                Label(tr("Donner pour les loutres", "Donate for otters"), systemImage: "leaf.fill").frame(maxWidth: .infinity)
+            }.prominentButton(tint: green).controlSize(.large)
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.89, green: 0.95, blue: 0.89)).cornerRadius(8)
     }
 }
 
@@ -1382,10 +1414,12 @@ struct ThanksView: View {
                 Button(action: { if let u = URL(string: "https://ko-fi.com/vhsmodding") { NSWorkspace.shared.open(u) }; show = false }) {
                     Text(tr("Soutenir sur Ko-fi","Support on Ko-fi")).frame(maxWidth: .infinity)
                 }.prominentButton().controlSize(.large)
+                OtterSupport().padding(.top, 4)
                 Button(action: { show = false }) {
                     Text(tr("Fermer","Close")).frame(maxWidth: .infinity)
                 }.controlSize(.large).keyboardShortcut(.cancelAction)
             }
+            BrandLine()
         }
         .padding(24).frame(width: 400)
     }
