@@ -205,6 +205,34 @@ static NSString *PacksHTML(NSString *message, BOOL error, NSNumber *force) {
 CFAbsoluteTime gPacksHoldUntil;
 void TS3ShowHomePage(WebView *v);   // launcherpage.m
 
+// Flèche et cadre blanc de la section ouverte. Le launcher les place avec highlightButton:, qui ne remet en état
+// normal que ses quatre boutons : on s'occupe du nôtre.
+static __weak NSView *gPacksButton;
+static BOOL gPacksSelected;
+static void (*gOrigHighlight)(id, SEL, id);
+
+static id LauncherIvar(const char *name) {
+    id l = gLauncherObj;
+    Ivar iv = l ? class_getInstanceVariable([l class], name) : NULL;
+    return iv ? object_getIvar(l, iv) : nil;
+}
+// Image d'un bouton du menu : Button2 = section ouverte, Button1 = normal.
+static void ApplyMenuImage(NSView *b, BOOL on) {
+    NSImage *img = LauncherIvar(on ? "Button2" : "Button1");
+    if ([img isKindOfClass:NSImage.class] && [b isKindOfClass:NSImageView.class]) { ((NSImageView *)b).image = img; [b setNeedsDisplay:YES]; }
+}
+static void FixHighlight(id self, SEL sel, id button) {
+    gOrigHighlight(self, sel, button);
+    NSView *b = gPacksButton;
+    gPacksSelected = b && button == b;
+    if (b && !gPacksSelected) ApplyMenuImage(b, NO);
+}
+static void HighlightMenuButton(id button) {
+    id l = gLauncherObj;
+    if (gOrigHighlight && l && [button isKindOfClass:NSImageView.class])
+        ((void (*)(id, SEL, id))objc_msgSend)(l, NSSelectorFromString(@"highlightButton:"), button);
+}
+
 // « Bienvenue » ne recharge rien si le launcher croit déjà y être : on quitte la liste des extensions nous-mêmes.
 static BOOL gInShow;
 static void (*gOrigWelcome)(id, SEL, id);
@@ -212,6 +240,7 @@ static void FixWelcome(id self, SEL sel, id sender) {
     gOrigWelcome(self, sel, sender);
     if (gInShow) return;   // appel venant de l'ouverture de la liste
     gPacksHoldUntil = 0;
+    if (gPacksSelected) HighlightMenuButton(LauncherIvar("ButtonWelcome"));   // le launcher croit y être déjà : il ne bouge pas la flèche
     for (NSWindow *w in NSApp.windows) {
         WebView *v = FindLauncherWebView(w.contentView);
         NSURL *cur = v.mainFrame.dataSource.request.URL;
@@ -225,6 +254,8 @@ static void HookWelcome(id launcher) {
     done = YES;
     gOrigWelcome = (void *)method_getImplementation(m);
     method_setImplementation(m, (IMP)FixWelcome);
+    Method h = class_getInstanceMethod([launcher class], NSSelectorFromString(@"highlightButton:"));
+    if (h) { gOrigHighlight = (void *)method_getImplementation(h); method_setImplementation(h, (IMP)FixHighlight); }
 }
 
 @implementation TS3PacksController {
@@ -259,6 +290,7 @@ static void HookWelcome(id launcher) {
         ((void (*)(id, SEL, id))objc_msgSend)(launcher, welcome, btn);
         gInShow = NO;
     }
+    HighlightMenuButton(gPacksButton);
     for (NSWindow *w in NSApp.windows) { WebView *v = FindLauncherWebView(w.contentView); if (v) { self.webView = v; break; } }
     if (!self.webView) { PacksLog(@"panneau central introuvable"); return; }
     // le clic sur « Bienvenue » relance la page d'accueil : on passe juste après
@@ -437,6 +469,7 @@ static void AddButtonToWindow(NSWindow *w) {
         c.frame = f;
         lowest = MIN(lowest, NSMinY(f));
         [parent addSubview:c positioned:NSWindowAbove relativeTo:nil];
+        if (e[1] == TS3PacksController.shared) gPacksButton = c;
         if ([c isKindOfClass:last.class]) {
             CopySkinIvars(last, c);
             if ([c respondsToSelector:NSSelectorFromString(@"setButtonText:")])
@@ -453,7 +486,9 @@ static void AddButtonToWindow(NSWindow *w) {
                     NSView *cc = wc, *ll = wl;
                     if (!cc || !ll) return;
                     CopySkinIvars(ll, cc);
-                    ((NSImageView *)cc).image = ((NSImageView *)ll).image;
+                    // pas l'image de « Contenu installé » : elle est encadrée quand cette section est ouverte
+                    if (LauncherIvar("Button1")) ApplyMenuImage(cc, gPacksSelected && cc == gPacksButton);
+                    else ((NSImageView *)cc).image = ((NSImageView *)ll).image;
                     if ([cc respondsToSelector:NSSelectorFromString(@"setButtonText:")])
                         ((void (*)(id, SEL, id))objc_msgSend)(cc, NSSelectorFromString(@"setButtonText:"), title);
                     ((NSControl *)cc).target = target; ((NSControl *)cc).action = action;

@@ -1,5 +1,6 @@
 // TS3 Mac Fixer — dylib pilotée par config. Lit ~/Library/Application Support/TS3MacFixes/ts3fixes.conf :
-//   fullscreen= / resolution= / aniso= / buffering=  (absente => tout activé).
+//   fullscreen= / resolution= / aniso=  (absente => activé) ; pacing= (absente => désactivé ;
+//   l'ancien buffering=1 du triple buffering, supprimé, vaut pacing=1).
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -9,10 +10,12 @@
 #import <dlfcn.h>
 #import <string.h>
 #import <fcntl.h>
+#import <objc/message.h>
+#import <stdatomic.h>
 #import <unistd.h>
 #import "fishhook.h"
 
-static int gFull=1, gRes=1, gAniso=1, gBuffer=1, gSS=0;  // supersampling off par défaut
+static int gFull=1, gRes=1, gAniso=1, gPacing=-1, gLegacyBuf=0, gSS=0;  // supersampling off par défaut
 static double gSSFactor=1.5;
 extern void TS3MetalTraceEnable(void);
 static int gMetalTrace=0;
@@ -28,7 +31,8 @@ static void readConf(void){
     if(strstr(line,"fullscreen=0")) gFull=0; else if(strstr(line,"fullscreen=1")) gFull=1;
     if(strstr(line,"resolution=0")) gRes=0; else if(strstr(line,"resolution=1")) gRes=1;
     if(strstr(line,"aniso=0")) gAniso=0; else if(strstr(line,"aniso=1")) gAniso=1;
-    if(strstr(line,"buffering=0")) gBuffer=0; else if(strstr(line,"buffering=1")) gBuffer=1;
+    if(strstr(line,"buffering=1")) gLegacyBuf=1;   // ancien triple buffering -> calage des images
+    { int v; if(sscanf(line,"pacing=%d",&v)==1) gPacing=v; }
     if(strstr(line,"ss=0")) gSS=0; else if(strstr(line,"ss=1")) gSS=1;
     { int v; if(sscanf(line,"loadfix=%d",&v)==1) gLoadFix=v; if(sscanf(line,"audiodiag=%d",&v)==1) gAudioDiag=v;
       if(sscanf(line,"audiofix=%d",&v)==1) gAudioFix=v; if(sscanf(line,"audiobuf=%d",&v)==1) gAudioBuf=v;
@@ -65,19 +69,50 @@ static void my_toggle(id self,SEL _cmd,id s){ if(!gInFS)goFull((NSWindow*)self);
 static void swz(const char*cls,SEL s,IMP ni){ Class c=objc_getClass(cls); if(!c)return; Method m=class_getInstanceMethod(c,s); if(!m)return; method_setImplementation(m,ni); }
 static void swzc(Class c,SEL s,IMP ni){ if(!c)return; Method m=class_getInstanceMethod(c,s); if(!m)return; method_setImplementation(m,ni); }
 
-// --- filtrage anisotrope : force maxAnisotropy=16 sur les samplers de texture linéaires ---
+// --- filtrage anisotrope : 16x sur les textures avec mipmaps (sols, routes, murs) ; celles qui n'en ont pas
+// (interface, effets plein écran, cibles de rendu) ne changent pas. Monte aussi le réglage du jeu s'il est plus bas.
+// Ombres : le jeu met compareFunction=Always (aucune comparaison) sur presque tous ses samplers ; seule une autre
+// valeur que Never/Always désigne une vraie carte d'ombre (relevé en jeu : 1 sampler sur 27, Less).
 static id(*o_newSampler)(id,SEL,id);
-static int gAnisoApplied=0;
+static atomic_int gAnSet,gAnRaise,gAnNoMip,gAnShadow,gAnOther,gAnAll;
 static id my_newSampler(id self,SEL _cmd,id desc){
-  @try{ MTLSamplerDescriptor*d=(MTLSamplerDescriptor*)desc;
-    if(d.maxAnisotropy<=1 && d.minFilter==MTLSamplerMinMagFilterLinear && d.magFilter==MTLSamplerMinMagFilterLinear){
-      d.maxAnisotropy=16; if(gAnisoApplied++<3) LG("aniso: sampler linéaire -> maxAnisotropy 16"); }
+  @try{ MTLSamplerDescriptor*d=(MTLSamplerDescriptor*)desc; int n=atomic_fetch_add(&gAnAll,1)+1;
+    unsigned long was=d.maxAnisotropy; const char*what;
+    if(d.mipFilter==MTLSamplerMipFilterNotMipmapped){ atomic_fetch_add(&gAnNoMip,1); what="sans mipmaps, ignoré"; }
+    else if(d.compareFunction!=MTLCompareFunctionNever && d.compareFunction!=MTLCompareFunctionAlways){ atomic_fetch_add(&gAnShadow,1); what="ombre, ignoré"; }
+    else if(d.minFilter==MTLSamplerMinMagFilterLinear && was<16){ atomic_fetch_add(was>1?&gAnRaise:&gAnSet,1); d.maxAnisotropy=16; what="-> 16x"; }
+    else { atomic_fetch_add(&gAnOther,1); what="inchangé"; }
+    if(n<=64) LG("aniso: sampler %d min=%lu mag=%lu mip=%lu aniso=%lu comp=%lu adr=%lu/%lu lod=%.1f-%.1f %s",n,(unsigned long)d.minFilter,(unsigned long)d.magFilter,
+      (unsigned long)d.mipFilter,was,(unsigned long)d.compareFunction,(unsigned long)d.sAddressMode,(unsigned long)d.tAddressMode,d.lodMinClamp,d.lodMaxClamp,what);
+    if(n%10==0) LG("aniso: total %d : %d passés à 16x, %d montés depuis le réglage du jeu, %d sans mipmaps, %d d'ombre, %d inchangés",
+      n,atomic_load(&gAnSet),atomic_load(&gAnRaise),atomic_load(&gAnNoMip),atomic_load(&gAnShadow),atomic_load(&gAnOther));
   }@catch(...){}
   return o_newSampler(self,_cmd,desc);
 }
-// --- triple buffering : force maximumDrawableCount>=3 ---
-static void(*o_setMDC)(id,SEL,NSUInteger);
-static void my_setMDC(id self,SEL _cmd,NSUInteger n){ NSUInteger v=n<3?3:n; static int k=0; if(k++<3) LG("buffering: maximumDrawableCount %lu -> %lu",(unsigned long)n,(unsigned long)v); o_setMDC(self,_cmd,v); }
+// --- images régulières : sur un écran à plus de 75 Hz (ProMotion 120 Hz, 144 Hz...), une image dure au
+// moins un nombre entier de rafraîchissements (120 Hz -> 60 i/s, 144 Hz -> 72 i/s) au lieu d'alterner
+// 1 et 2 rafraîchissements, ce qui saccade. Placé sous le filtre couleurs (installé avant lui).
+static void(*o_presentP)(id,SEL,id);
+static _Atomic double gPaceDur;
+static __thread int tInPace;
+static void paceUpdate(void){ dispatch_async(dispatch_get_main_queue(),^{
+  NSScreen*s=NSApp.mainWindow.screen?:(NSApp.keyWindow.screen?:[NSScreen mainScreen]);
+  NSInteger hz=0; if([s respondsToSelector:@selector(maximumFramesPerSecond)]) hz=s.maximumFramesPerSecond;
+  double d=0; if(hz>75){ NSInteger k=(hz+74)/75; d=(double)k/(double)hz; }
+  double old=atomic_exchange(&gPaceDur,d);
+  if(old!=d) LG("pacing: écran %ld Hz -> %s",(long)hz,d>0?[[NSString stringWithFormat:@"%.0f i/s max, images régulières",1.0/d] UTF8String]:"rien à caler"); }); }
+static void my_presentP(id self,SEL c,id dr){
+  static atomic_int once=0;
+  if(!atomic_exchange(&once,1)){ paceUpdate();
+    dispatch_async(dispatch_get_main_queue(),^{ NSNotificationCenter*nc=[NSNotificationCenter defaultCenter];
+      [nc addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil queue:nil usingBlock:^(NSNotification*n){ paceUpdate(); }];
+      [nc addObserverForName:NSWindowDidChangeScreenNotification object:nil queue:nil usingBlock:^(NSNotification*n){ paceUpdate(); }]; }); }
+  double d=atomic_load(&gPaceDur);
+  if(d>0 && !tInPace){ tInPace=1;
+    ((void(*)(id,SEL,id,CFTimeInterval))objc_msgSend)(self,@selector(presentDrawable:afterMinimumDuration:),dr,d);
+    tInPace=0; return; }
+  o_presentP(self,c,dr);
+}
 // --- supersampling : agrandit le drawable (rendu > écran, réduit par le calque) ---
 static void(*o_setDS)(id,SEL,CGSize);
 static void my_setDS(id self,SEL _cmd,CGSize s){ CGSize n=s; n.width=s.width*gSSFactor; n.height=s.height*gSSFactor;
@@ -88,7 +123,8 @@ __attribute__((constructor)) static void init(void){
   if(gMtlVal){ setenv("MTL_DEBUG_LAYER","1",1); setenv("MTL_DEBUG_LAYER_ERROR_MODE","nslog",1);
     setenv("MTL_DEBUG_LAYER_WARNING_MODE","nslog",1); setenv("METAL_DEVICE_WRAPPER_TYPE","1",1);
     int fd=open("/tmp/ts3_metal_validation.log",O_WRONLY|O_CREAT|O_TRUNC,0644); if(fd>=0){ dup2(fd,2); close(fd);} }
-  LG("=== gfx init: full=%d res=%d aniso=%d buffer=%d ===",gFull,gRes,gAniso,gBuffer);
+  if(gPacing<0) gPacing=gLegacyBuf;
+  LG("=== gfx init: full=%d res=%d aniso=%d pacing=%d ===",gFull,gRes,gAniso,gPacing);
   if(gRes){ o_W=(void*)CGDisplayModeGetWidth; o_H=(void*)CGDisplayModeGetHeight;
     struct rebinding rb[2]={{"CGDisplayModeGetPixelWidth",(void*)my_PW,(void**)&o_PW},{"CGDisplayModeGetPixelHeight",(void*)my_PH,(void**)&o_PH}};
     rebind_symbols(rb,2); }
@@ -96,9 +132,11 @@ __attribute__((constructor)) static void init(void){
   if(gAniso){ id<MTLDevice> dev=MTLCreateSystemDefaultDevice();
     if(dev){ Class dc=object_getClass(dev); Method m=class_getInstanceMethod(dc,@selector(newSamplerStateWithDescriptor:));
       if(m){ o_newSampler=(id(*)(id,SEL,id))method_getImplementation(m); method_setImplementation(m,(IMP)my_newSampler); LG("aniso: hook sampler sur %s",class_getName(dc)); } } }
-  if(gBuffer){ Class cml=objc_getClass("CAMetalLayer");
-    if(cml){ Method m=class_getInstanceMethod(cml,@selector(setMaximumDrawableCount:));
-      if(m){ o_setMDC=(void(*)(id,SEL,NSUInteger))method_getImplementation(m); method_setImplementation(m,(IMP)my_setMDC); LG("buffering: hook CAMetalLayer"); } } }
+  if(gPacing){ id<MTLDevice> dev=MTLCreateSystemDefaultDevice(); id<MTLCommandBuffer> cb=[[dev newCommandQueue] commandBuffer];
+    if(cb && [cb respondsToSelector:@selector(presentDrawable:afterMinimumDuration:)]){ Class cbc=object_getClass(cb);
+      Method m=class_getInstanceMethod(cbc,@selector(presentDrawable:));
+      if(m){ o_presentP=(void(*)(id,SEL,id))method_getImplementation(m); method_setImplementation(m,(IMP)my_presentP); LG("pacing: hook presentDrawable sur %s",class_getName(cbc)); } }
+    else LG("pacing: presentDrawable:afterMinimumDuration: indisponible"); }
   if(gSS){ Class cml=objc_getClass("CAMetalLayer");
     if(cml){ Method m=class_getInstanceMethod(cml,@selector(setDrawableSize:));
       if(m){ o_setDS=(void(*)(id,SEL,CGSize))method_getImplementation(m); method_setImplementation(m,(IMP)my_setDS); LG("ss: hook drawableSize (x%.2f)",gSSFactor); } } }

@@ -4,9 +4,9 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Localisation (anglais si le système est en anglais, sinon français)
+// MARK: - Localisation (français si le Mac est en français, sinon anglais)
 
-let appIsEnglish: Bool = (Locale.preferredLanguages.first ?? "fr").lowercased().hasPrefix("en")
+let appIsEnglish: Bool = !(Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("fr")
 func tr(_ fr: String, _ en: String) -> String { appIsEnglish ? en : fr }
 // Vrai sur un Mac Apple Silicon, même si l'app tourne sous Rosetta.
 let isAppleSilicon: Bool = {
@@ -106,8 +106,8 @@ let FIXES: [Fix] = [
     // Écran
     Fix(id: "resolution", name: tr("Résolutions natives macOS","Native macOS resolutions"), detail: tr("Ajoute 1512×982, 1728×1117 et les tailles Apple Silicon.","Adds 1512×982, 1728×1117 and Apple Silicon sizes."), kind: .native, category: .screen),
     Fix(id: "fullscreen", name: tr("Plein écran","Fullscreen"), detail: tr("La fenêtre du jeu couvre tout l'écran.","The game window covers the whole display."), kind: .native, category: .screen),
-    Fix(id: "aniso", name: tr("Filtrage anisotrope","Anisotropic filtering"), detail: tr("Textures du sol plus nettes en biais.","Sharper ground textures at angles."), kind: .native, category: .screen, beta: true),
-    Fix(id: "buffering", name: tr("Triple buffering","Triple buffering"), detail: tr("Rendu un peu plus fluide.","Slightly smoother rendering."), kind: .native, category: .screen, beta: true),
+    Fix(id: "aniso", name: tr("Filtrage anisotrope","Anisotropic filtering"), detail: tr("Sols, routes et murs plus nets en biais. L'interface et les ombres ne sont pas touchées.","Sharper floors, roads and walls at angles. The interface and shadows are left untouched."), kind: .native, category: .screen, beta: true),
+    Fix(id: "pacing", name: tr("Images régulières (écrans 120 Hz)","Steady frame pacing (120 Hz displays)"), detail: tr("Sur les écrans ProMotion et à plus de 75 Hz, le jeu affiche ses images à un rythme régulier (60 i/s sur un écran 120 Hz) au lieu de saccader. Aucun effet sur un écran 60 Hz.","On ProMotion and other displays above 75 Hz, the game shows its frames at a steady pace (60 fps on a 120 Hz display) instead of stuttering. No effect on 60 Hz displays."), kind: .native, category: .screen, beta: true),
     // Bugs graphiques
     Fix(id: "oceanwaves", name: tr("Vagues de l'océan invisibles","Invisible ocean waves"), detail: tr("Les vagues posées le long des plages s'affichent à nouveau (corrige aussi les sillages des bateaux, qui utilisent le même rendu). Fabriqué à partir des fichiers de ton jeu.","Waves placed along beaches show up again (boat wakes, which use the same rendering, are fixed too). Built from your own game files."), kind: .generated, category: .visualBugs),
     Fix(id: "posters", name: tr("Affiches et pubs des bâtiments","Posters and ads on buildings"), detail: tr("Les affiches de films du cinéma, les grands panneaux publicitaires et les enseignes des bâtiments communautaires s'affichent à nouveau au lieu d'un carré gris. Fabriqué à partir des fichiers de ton jeu.","Movie posters on the theatre, large billboards and signs on community buildings show up again instead of a grey square. Built from your own game files."), kind: .generated, category: .visualBugs),
@@ -121,7 +121,7 @@ let FIXES: [Fix] = [
     Fix(id: "sunreflect", name: tr("Éclairage et reflets bleutés","Bluish lighting and reflections"), detail: tr("Lumière et reflets de couleur naturelle au lieu de la teinte bleue, à l'intérieur comme à l'extérieur. Nécessite que les correctifs « Vitres givrées qui clignotent » et « Piscines rouges » (Bugs graphiques) soient aussi actifs.","Natural-coloured light and reflections instead of the blue tint, indoors and outdoors. Requires the \u{201C}Flickering frosted windows\u{201D} and \u{201C}Red pools\u{201D} fixes (Visual bugs) to be active too."), kind: .shader, category: .lighting),
     Fix(id: "windowlight", name: tr("Intérieurs moins sombres", "Brighter interiors"), detail: tr("Renforce la lumière entrant par les fenêtres, y compris les fenêtres téléchargées utilisant une source lumineuse compatible. Intensité adaptée à la taille.", "Increases window light, including downloaded windows using a compatible light source. Adjusted to window size."), kind: .native, category: .lighting),
     Fix(id: "nobloom", name: tr("Supprimer l'effet bloom (halo lumineux)","Remove bloom (glow) effect"), detail: tr("Image moins voilée. Retire aussi le halo des lampes et des phares, et la brume de chaleur en Égypte.","Less washed-out image. Also removes the glow of lamps and headlights, and the heat haze in Egypt."), kind: .config, category: .lighting),
-    Fix(id: "colors", name: tr("Couleurs en jeu", "In-game colours"), detail: tr("Change le rendu de l'image pendant la partie : HD, éclatant, cartoon, noir et blanc ou sépia. Le style se change en jeu au clavier.", "Changes the look of the picture while you play: HD, vivid, cartoon, black and white or sepia. Switch styles in game with the keyboard."), kind: .native, category: .lighting, beta: true),
+    Fix(id: "colors", name: tr("Couleurs en jeu", "In-game colours"), detail: tr("Change le rendu de l'image pendant la partie : HD, éclatant, cartoon, noir et blanc, sépia ou doux et lumineux. Le style se change en jeu au clavier.", "Changes the look of the picture while you play: HD, vivid, cartoon, black and white, sepia or soft glow. Switch styles in game with the keyboard."), kind: .native, category: .lighting, beta: true),
     // Performances
     Fix(id: "gfxrules", name: tr("Paramètres graphiques conseillés pour Apple Silicon","Recommended graphics settings for Apple Silicon"), detail: tr("Ombres plus fines, Sims et objets plus détaillés, mémoire de ressources ~4 Go. Mets la qualité des Sims sur Très élevée dans les options du jeu.","Finer shadows, more detailed Sims and objects, ~4 GB resource memory. Set Sim quality to Very High in the game options."), kind: .config, category: .performance),
     Fix(id: "perfini", name: tr("Réglages de performance conseillés pour Apple Silicon","Recommended performance settings for Apple Silicon"), detail: tr("Plus de temps de calcul pour les Sims, les chargements et les textures, mémoire de ressources ~4 Go.","More processing time for Sims, loading and textures; ~4 GB resource memory."), kind: .config, category: .performance),
@@ -179,15 +179,17 @@ final class Engine: ObservableObject {
         let macos = (c as NSString).appendingPathComponent("MacOS")
         let hasDylib = fm.fileExists(atPath: (macos as NSString).appendingPathComponent("libts3fix.dylib"))
         var full = false, res = false
-        var aniso = false, buffering = false, snow = false, paint = false, windowLight = false, redFlash = false, colors = false
+        var aniso = false, pacing = false, snow = false, paint = false, windowLight = false, redFlash = false, colors = false
         if hasDylib, let conf = try? String(contentsOfFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), encoding: .utf8) {
             full = conf.contains("fullscreen=1"); res = conf.contains("resolution=1")
-            aniso = conf.contains("aniso=1"); buffering = conf.contains("buffering=1")
+            aniso = conf.contains("aniso=1")
+            // l'ancien « Triple buffering » (supprimé) est remplacé par « Images régulières »
+            pacing = conf.contains("pacing=1") || (!conf.contains("pacing=") && conf.contains("buffering=1"))
             windowLight = conf.contains("windowlight=1"); snow = conf.contains("snowfix=1"); paint = conf.contains("paintfix=1"); redFlash = conf.contains("redfix=1")
             colors = conf.contains("toon=1")
-        } else if hasDylib { full = true; res = true; aniso = true; buffering = true }
-        let (f,r,a,bf,sw,tp,wl) = (full,res,aniso,buffering,snow,paint,windowLight)
-        DispatchQueue.main.async { self.enabled["fullscreen"] = f; self.enabled["resolution"] = r; self.enabled["aniso"] = a; self.enabled["buffering"] = bf; self.enabled["snowwalls"] = sw; self.enabled["terrainpaint"] = tp; self.enabled["windowlight"] = wl }
+        } else if hasDylib { full = true; res = true; aniso = true }
+        let (f,r,a,bf,sw,tp,wl) = (full,res,aniso,pacing,snow,paint,windowLight)
+        DispatchQueue.main.async { self.enabled["fullscreen"] = f; self.enabled["resolution"] = r; self.enabled["aniso"] = a; self.enabled["pacing"] = bf; self.enabled["snowwalls"] = sw; self.enabled["terrainpaint"] = tp; self.enabled["windowlight"] = wl }
         let rfl = redFlash, col = colors; DispatchQueue.main.async { self.enabled["redflashlots"] = rfl; self.enabled["colors"] = col }
         if let mods = userMods() {
             for (id, file) in packageFiles {
@@ -429,7 +431,7 @@ final class Engine: ObservableObject {
         }
     }
 
-    let nativeIds = ["resolution","fullscreen","aniso","buffering","snowwalls","terrainpaint","windowlight","redflashlots","colors"]
+    let nativeIds = ["resolution","fullscreen","aniso","pacing","snowwalls","terrainpaint","windowlight","redflashlots","colors"]
     func applyNative(_ contents: String) -> Bool {
         let fm = FileManager.default
         let macos = (contents as NSString).appendingPathComponent("MacOS")
@@ -441,7 +443,7 @@ final class Engine: ObservableObject {
         backupOnce(contents)
         // config dans le dossier utilisateur (PAS dans MacOS/, sinon codesign refuse le bundle)
         func b(_ id: String) -> Int { (enabled[id] ?? false) ? 1 : 0 }
-        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\nbuffering=\(b("buffering"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nredfix=\(b("redflashlots"))\ntoon=\(fixAvailable("colors") ? b("colors") : 0)\nss=0\n"
+        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\npacing=\(b("pacing"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nredfix=\(b("redflashlots"))\ntoon=\(fixAvailable("colors") ? b("colors") : 0)\nss=0\n"
         try? conf.write(toFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), atomically: true, encoding: .utf8)
         // nettoyer un éventuel ancien conf mal placé
         try? FileManager.default.removeItem(atPath: (macos as NSString).appendingPathComponent("ts3fixes.conf"))
@@ -1227,12 +1229,12 @@ struct ContentView: View {
                                         VStack(alignment: .leading, spacing: 7) {
                                             HStack(alignment: .top, spacing: 8) {
                                                 Image(systemName: "keyboard")
-                                                md(tr("En jeu, appuie sur **Ctrl + Option + C** pour passer au style suivant. Le nom du style est annoncé et ton choix est gardé pour les parties suivantes.", "In game, press **Control + Option + C** to switch to the next style; after Sepia it goes back to the game's original colours. The style's name is announced and your choice is kept for your next sessions."))
+                                                md(tr("En jeu, appuie sur **Ctrl + Option + C** pour passer au style suivant. Le nom du style est annoncé et ton choix est gardé pour les parties suivantes.", "In game, press **Control + Option + C** to switch to the next style; after Soft glow it goes back to the game's original colours. The style's name is announced and your choice is kept for your next sessions."))
                                                     .fixedSize(horizontal: false, vertical: true)
                                             }
                                             VStack(alignment: .leading, spacing: 2) {
-                                                ForEach((tr("**Couleurs d'origine** : le rendu du jeu, sans filtre.  \n**HD** : image plus nette et plus détaillée, avec plus de relief et des couleurs justes.  \n**Éclatant** : couleurs vives et chaudes, image nette.  \n**Cartoon** : contours fins, couleurs chaudes et vives, dans l'esprit des Sims 4.  \n**Noir et blanc** : façon film argentique, contrasté.  \n**Sépia** : façon photo ancienne, tons bruns et crème.",
-                                                  "**Original colours**: the game's own picture, no filter.  \n**HD**: sharper, more detailed picture, with more depth and natural colours.  \n**Vivid**: bright, warm colours, sharp picture.  \n**Cartoon**: thin outlines, warm and bright colours, in the spirit of The Sims 4.  \n**Black and white**: film look, high contrast.  \n**Sepia**: old photo look, brown and cream tones.")).components(separatedBy: "  \n"), id: \.self) { line in md(line).fixedSize(horizontal: false, vertical: true) }
+                                                ForEach((tr("**Couleurs d'origine** : le rendu du jeu, sans filtre.  \n**HD** : image plus nette et plus détaillée, avec plus de relief et des couleurs justes.  \n**Éclatant** : couleurs vives et chaudes, image nette.  \n**Cartoon** : contours fins, couleurs chaudes et vives, dans l'esprit des Sims 4.  \n**Noir et blanc** : façon film argentique, contrasté.  \n**Sépia** : façon photo ancienne, tons bruns et crème.  \n**Doux et lumineux** : léger halo autour des zones claires, couleurs naturelles.",
+                                                  "**Original colours**: the game's own picture, no filter.  \n**HD**: sharper, more detailed picture, with more depth and natural colours.  \n**Vivid**: bright, warm colours, sharp picture.  \n**Cartoon**: thin outlines, warm and bright colours, in the spirit of The Sims 4.  \n**Black and white**: film look, high contrast.  \n**Sepia**: old photo look, brown and cream tones.  \n**Soft glow**: light halo around bright areas, natural colours.")).components(separatedBy: "  \n"), id: \.self) { line in md(line).fixedSize(horizontal: false, vertical: true) }
                                             }
                                                 .fixedSize(horizontal: false, vertical: true).padding(.leading, 24)
                                         }

@@ -1,3 +1,11 @@
+## TS3 Mac Fixer 1.6.1
+
+- Fixed: the app was shown in French on every Mac that was not set to English. It is now in French on a French Mac and in English everywhere else.
+- New: **Steady frame pacing (120 Hz displays)** (beta), in **Screen**, replaces **Triple buffering**, which had no effect: the game already uses three drawables. On ProMotion and other displays above 75 Hz, a game running faster than 60 fps showed some frames for one refresh and others for two, which makes the picture stutter. Frames are now evenly spaced, at up to 60 fps on a 120 Hz display (72 fps on 144 Hz). No effect on 60 Hz displays, on macOS 11, or when the game runs below that rate. Off by default; if Triple buffering was on, it is turned on in its place.
+- New style in **In-game colours** (beta, Apple Silicon only): **Soft glow**, a light halo around bright areas with natural colours. It comes after Sepia when you press **Control + Option + C**.
+- **Anisotropic filtering** (beta) now only applies to world textures: the interface, full-screen effects and shadows are left untouched.
+- Launcher: the arrow and the white frame in the left menu now move to **Packs** when that section is open, instead of staying on the previous one.
+
 ## TS3 Mac Fixer 1.6.0
 
 - New: **Posters and ads on buildings**, on by default, in **Visual bugs**. The theatre's movie posters, the large billboards and the signs on community buildings show up again instead of a plain grey square. The game's models point to these pictures as in-game ads, which are never loaded on Mac. The app copies the 46 affected models from your own game, makes them point to the same 17 pictures as normal textures, and saves the result in `Mods/Overrides`. No EA file is included. **Revert all** removes it.

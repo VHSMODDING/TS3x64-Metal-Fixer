@@ -9,6 +9,7 @@ typedef struct {
     float misc[4];   // x paliers (0 = off), y force occlusion, z rayon occlusion (px à 1080p), w profondeur dispo
     float extra[4];  // x contours couleur, y seuil contours couleur, z saturation (0 = neutre), w atténuation lointain
     float tone[4];   // x noir et blanc (0-1), y virage sépia (0-1), z vignettage, w fondu (noirs relevés, effet pellicule)
+    float fx[4];     // x halo lumineux (bloom, 0 = off), y seuil de luminosité, z rayon (px à 1080p), w réservé
 } ToonParams;
 
 static const char *kToonShaderSrc =
@@ -20,7 +21,7 @@ static const char *kToonShaderSrc =
 "#endif\n"
 "constexpr constant uint xlt_remap_o[] = XLT_REMAP_O;\n"
 "struct FGlobals_Type { float4 GammaCurveValues; };\n"
-"struct ToonParams { float4 line; float4 grade; float4 misc; float4 extra; float4 tone; };\n"
+"struct ToonParams { float4 line; float4 grade; float4 misc; float4 extra; float4 tone; float4 fx; };\n"
 "struct Mtl_FragmentIn { float2 TEXCOORD0 [[ user(TEXCOORD0) ]] ; };\n"
 "struct Mtl_FragmentOut { float4 SV_Target0 [[ color(xlt_remap_o[0]) ]]; };\n"
 "\n"

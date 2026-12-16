@@ -66,7 +66,7 @@ static void loadParams(void) {
     static NSArray *names; if (!names) names = @[ @"line.force", @"line.epaisseur", @"line.silhouette", @"line.arete",
         @"nettete", @"vibrance", @"contraste", @"chaleur", @"paliers", @"occlusion", @"occlusion.rayon", @"-",
         @"contours.couleur", @"contours.couleur.seuil", @"saturation", @"lointain",
-        @"noirblanc", @"sepia", @"vignette", @"fondu" ];
+        @"noirblanc", @"sepia", @"vignette", @"fondu", @"halo", @"halo.seuil", @"halo.rayon" ];
     for (NSString *line in [txt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
         NSArray *kv = [line componentsSeparatedByString:@"="]; if (kv.count != 2) continue;
         NSString *k = [kv[0] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
