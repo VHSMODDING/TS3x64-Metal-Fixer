@@ -16,6 +16,7 @@
 #import <Metal/Metal.h>
 #import <objc/runtime.h>
 #include <stdatomic.h>
+#include "encstate.h"
 #include "toon_shader.h"
 #include "toon_presets.h"
 #include "toon_fetch.h"
@@ -36,7 +37,7 @@ static void FLg(const char *fmt, ...) {
 
 // ---------- signatures de shaders ----------
 enum { PF_TONEMAP = 1, PF_UI = 2, PF_3D = 4 };
-static char kSigKey, kTonemapKey, kFlagsKey, kPassKey, kPipeCntKey;
+static char kSigKey, kTonemapKey, kFlagsKey;
 static _Atomic unsigned long s3DFrame;
 static NSString *sigOf(NSString *src) {
     static NSRegularExpression *re; static dispatch_once_t o;
@@ -54,7 +55,14 @@ static BOOL isTonemap(NSString *src) {
 static BOOL isDepthFmt(MTLPixelFormat f) {
     return f == MTLPixelFormatDepth32Float || f == MTLPixelFormatDepth16Unorm || f == MTLPixelFormatDepth32Float_Stencil8 || f == MTLPixelFormatDepth24Unorm_Stencil8;
 }
-static int pipeFlags(id p) { return p ? [objc_getAssociatedObject(p, &kFlagsKey) intValue] : 0; }
+static int pipeFlags(id p) {
+    static __thread TS3PipeSlot c[256];
+    if (!p) return 0;
+    const void *k = (__bridge const void *)p; unsigned long g = atomic_load_explicit(&gTS3PipeGen, memory_order_acquire);
+    TS3PipeSlot *e = &c[((uintptr_t)k >> 4 ^ (uintptr_t)k >> 12) & 255];
+    if (e->p == k && e->gen == g) return (int)e->v;
+    e->v = (uint64_t)[objc_getAssociatedObject(p, &kFlagsKey) intValue]; e->p = k; e->gen = g; return (int)e->v;
+}
 
 // ---------- réglages ----------
 static ToonParams sParams; static _Atomic int sPreset, sDebug;
@@ -82,8 +90,33 @@ static void loadParams(void) {
     TL("style %d (%s) : contours %.2f netteté %.2f vibrance %.2f contraste %.2f chaleur %.2f paliers %.0f occlusion %.2f",
        p, kToonPresetNames[p], P.line[0], P.grade[0], P.grade[1], P.grade[2], P.grade[3], P.misc[0], P.misc[1]);
 }
-static BOOL isFR(void) { NSString *l = NSLocale.preferredLanguages.firstObject ?: @"en"; return [l hasPrefix:@"fr"]; }
-static NSString *presetName(int p) { return [NSString stringWithUTF8String:(isFR() ? kToonPresetNames : kToonPresetNamesEN)[p]]; }
+// La bibliothèque s'exécute dans le jeu, sans accès au bundle du Fixer.
+static NSString *filterSpeech(int index) {
+    NSString *code = [[NSLocale.preferredLanguages.firstObject ?: @"en" componentsSeparatedByCharactersInSet:
+        [NSCharacterSet characterSetWithCharactersInString:@"-_"]] firstObject].lowercaseString;
+    if ([code isEqualToString:@"no"] || [code isEqualToString:@"nn"]) code = @"nb";
+    NSDictionary *names = @{
+        @"de": @[@"Originalfarben", @"HD", @"Lebendig", @"Comic", @"Schwarz-Weiß", @"Sepia", @"Sanftes Leuchten", @"Einstellungen neu geladen"],
+        @"es": @[@"Colores originales", @"HD", @"Vivo", @"Dibujos animados", @"Blanco y negro", @"Sepia", @"Resplandor suave", @"Ajustes recargados"],
+        @"it": @[@"Colori originali", @"HD", @"Vivace", @"Fumetto", @"Bianco e nero", @"Seppia", @"Bagliore tenue", @"Impostazioni ricaricate"],
+        @"pt": @[@"Cores originais", @"HD", @"Vívido", @"Desenho", @"Preto e branco", @"Sépia", @"Brilho suave", @"Ajustes recarregados"],
+        @"nl": @[@"Originele kleuren", @"HD", @"Levendig", @"Strip", @"Zwart-wit", @"Sepia", @"Zachte gloed", @"Instellingen herladen"],
+        @"da": @[@"Originale farver", @"HD", @"Levende", @"Tegneserie", @"Sort-hvid", @"Sepia", @"Blød glød", @"Indstillinger genindlæst"],
+        @"fi": @[@"Alkuperäiset värit", @"HD", @"Eloisa", @"Sarjakuva", @"Mustavalkoinen", @"Seepia", @"Pehmeä hohde", @"Asetukset ladattu uudelleen"],
+        @"nb": @[@"Originale farger", @"HD", @"Levende", @"Tegneserie", @"Svart-hvitt", @"Sepia", @"Myk glød", @"Innstillinger lastet på nytt"],
+        @"sv": @[@"Originalfärger", @"HD", @"Livfull", @"Tecknat", @"Svartvitt", @"Sepia", @"Mjuk glöd", @"Inställningarna har lästs in igen"],
+        @"pl": @[@"Oryginalne kolory", @"HD", @"Żywe barwy", @"Kreskówka", @"Czerń i biel", @"Sepia", @"Delikatna poświata", @"Wczytano ustawienia"],
+        @"cs": @[@"Původní barvy", @"HD", @"Živé barvy", @"Kreslený", @"Černobílý", @"Sépie", @"Jemná záře", @"Nastavení znovu načteno"],
+        @"hu": @[@"Eredeti színek", @"HD", @"Élénk", @"Rajzfilm", @"Fekete-fehér", @"Szépia", @"Lágy ragyogás", @"Beállítások újratöltve"],
+        @"el": @[@"Αρχικά χρώματα", @"HD", @"Ζωντανό", @"Κινούμενα σχέδια", @"Ασπρόμαυρο", @"Σέπια", @"Απαλή λάμψη", @"Οι ρυθμίσεις φορτώθηκαν ξανά"],
+        @"ru": @[@"Исходные цвета", @"HD", @"Яркий", @"Мультфильм", @"Чёрно-белый", @"Сепия", @"Мягкое свечение", @"Настройки обновлены"],
+    };
+    NSArray *row = names[code];
+    if (row && index < (int)row.count) return row[index];
+    BOOL fr = [code isEqualToString:@"fr"];
+    if (index == kToonPresetCount) return fr ? @"réglages relus" : @"settings reloaded";
+    return [NSString stringWithUTF8String:(fr ? kToonPresetNames : kToonPresetNamesEN)[index]];
+}
 static NSString *stylePath(void) { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/TS3MacFixes/colors.conf"]; }
 static int savedStyle(void) {
     NSString *t = [NSString stringWithContentsOfFile:stylePath() encoding:NSUTF8StringEncoding error:nil];
@@ -98,8 +131,8 @@ static void say(NSString *t) { NSTask *x = [NSTask new]; x.launchPath = @"/usr/b
 static id<MTLDevice> sDev;
 static id<MTLTexture> sMainMS;        // cible MSAA principale (passe qui efface la profondeur)
 static id<MTLTexture> sDepthRes;      // profondeur de la passe opaque, résolue par nous
-static NSMapTable *sResolveForDepth;  // profondeur MSAA du jeu -> notre texture de résolution
-static id<MTLTexture> sSceneCopy;     // dernière copie de l'image faite par le jeu
+static NSMapTable *sResolves;  // texture MSAA du jeu -> notre texture de résolution
+static id<MTLTexture> sSceneCopy;     // couleur résolue en même temps que la profondeur
 static BOOL sHas3D, sToonDone;
 static unsigned long sToonDraws, sSkippedResolves, sMerged, sFlushResolves;
 // tuiles
@@ -109,7 +142,8 @@ static BOOL sPending;                 // une résolution sautée reste due avant
 static BOOL sSkipBlit;                // le prochain encodeur de copie est celui de la série (copie à sauter)
 static id sDeferred, sDeferredCB;     // encodeur de tuiles laissé ouvert, et son tampon
 static id<MTLCommandQueue> sDummyQ;
-static char kDummyKey, kEncInfoKey, kEncCBKey, kNonTonemapKey, kDSSKey, kCullKey, kVPKey, kScKey;
+static char kDummyKey;   // tampons et encodeurs de copie leurres ; les encodeurs de rendu utilisent TS3EncState
+static TS3EncRef newState(id e) { return gTS3DrawHooks ? TS3EncGet(e) : TS3EncFresh(e); }
 
 // ---------- originaux ----------
 typedef id (*newTex_t)(id, SEL, MTLTextureDescriptor *);            static newTex_t o_newTex;
@@ -172,6 +206,7 @@ static void markPipeFrom(id p, id vf, id ff, MTLPixelFormat fmt, BOOL blend, NSU
     if ([f containsString:@"texMap"] && [f containsString:@"+gamma"]) fl |= PF_UI;
     if ([f containsString:@"ShadowMainMap"] || [f containsString:@"DiffuseMap"]) fl |= PF_3D;
     objc_setAssociatedObject(p, &kFlagsKey, @(fl), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    atomic_fetch_add(&gTS3PipeGen, 1);
 }
 static void markPipe(id p, MTLRenderPipelineDescriptor *d) {
     if (p) markPipeFrom(p, d.vertexFunction, d.fragmentFunction, d.colorAttachments[0].pixelFormat, d.colorAttachments[0].blendingEnabled, d.rasterSampleCount);
@@ -199,7 +234,7 @@ static id dummyRenderEncoder(void) {
     }
     id cb = [sDummyQ commandBuffer]; objc_setAssociatedObject(cb, &kDummyKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     id e = o_newEnc(cb, @selector(renderCommandEncoderWithDescriptor:), rp);
-    objc_setAssociatedObject(e, &kDummyKey, cb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);   // garde le tampon en vie
+    newState(e)->dummyCB = cb;   // garde le tampon en vie
     return e;
 }
 static id dummyBlitEncoder(void) {
@@ -227,20 +262,20 @@ static void flushTiles(id cb) {
 
 // ---------- passes ----------
 static id<MTLTexture> resolveFor(id<MTLTexture> z) {
-    id<MTLTexture> r = [sResolveForDepth objectForKey:z];
+    id<MTLTexture> r = [sResolves objectForKey:z];
     if (!r) {
         MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:z.pixelFormat width:z.width height:z.height mipmapped:NO];
         td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead; td.storageMode = MTLStorageModePrivate;
         r = o_newTex(sDev, @selector(newTextureWithDescriptor:), td);
-        if (r) [sResolveForDepth setObject:r forKey:z];
-        TL("profondeur de la scène : résolution %lux%lu créée : %s", (unsigned long)z.width, (unsigned long)z.height, r ? "oui" : "NON");
+        if (r) [sResolves setObject:r forKey:z];
+        TL("texture de la scène : résolution %lux%lu créée : %s", (unsigned long)z.width, (unsigned long)z.height, r ? "oui" : "NON");
     }
     return r;
 }
 static void tracePass(id cb, MTLRenderPassDescriptor *d, id e, const char *note) {
     if (!atomic_load(&sTrace) || !e) return;
     unsigned long n = atomic_fetch_add(&sPassNo, 1);
-    objc_setAssociatedObject(e, &kPassKey, @(n), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    TS3EncGet(e)->pass = n;
     MTLRenderPassColorAttachmentDescriptor *a = d.colorAttachments[0]; id<MTLTexture> c0 = a.texture, z = d.depthAttachment.texture;
     FLg("PASSE %lu%s cb=%p | couleur %p %lux%lu fmt=%lu ms=%lu load=%lu store=%lu résolue=%p | profondeur %p ms=%lu load=%lu store=%lu",
         n, note, cb, c0, (unsigned long)c0.width, (unsigned long)c0.height, (unsigned long)c0.pixelFormat, (unsigned long)c0.sampleCount,
@@ -269,39 +304,56 @@ static id my_newEnc(id self, SEL c, MTLRenderPassDescriptor *d) {
     if (main) { if (sDeferred) { id de = sDeferred; sDeferred = nil; sDeferredCB = nil; o_endEnc(de, @selector(endEncoding)); } }
     else flushTiles(self);
     // passe opaque de la scène : profondeur effacée -> on la résout pour le filtre
-    if (z && c0 && c0.sampleCount > 1 && z.sampleCount > 1 && z.width == c0.width && d.depthAttachment.loadAction == MTLLoadActionClear
+    if (z && c0 && c0.sampleCount > 1 && z.sampleCount > 1 && z.width == c0.width && z.height == c0.height && d.depthAttachment.loadAction == MTLLoadActionClear
         && z.width >= 256 && (z.usage & MTLTextureUsageShaderRead)) {
-        id<MTLTexture> r = resolveFor(z);
+        BOOL want = gToon > 0 && atomic_load(&sPreset) > 0;   // style « couleurs d'origine » : rien à résoudre
+        id<MTLTexture> r = want ? resolveFor(z) : nil;
+        sHas3D = NO;
+        sSceneCopy = nil;
         if (r) {
+            // Le jeu peut encore dessiner les Sims après cette passe. Garder la couleur
+            // correspondant au Z pour détecter ces pixels juste avant l'interface.
+            // Travailler sur une copie : le jeu peut réutiliser son descripteur.
+            d = [d copy];
+            a = d.colorAttachments[0];
+            if (!a.resolveTexture && a.storeAction == MTLStoreActionStore) {
+                sSceneCopy = resolveFor(c0);
+                if (sSceneCopy) {
+                    a.resolveTexture = sSceneCopy;
+                    a.storeAction = MTLStoreActionStoreAndMultisampleResolve;
+                }
+            } else if (a.storeAction == MTLStoreActionStoreAndMultisampleResolve &&
+                       (a.resolveTexture.usage & MTLTextureUsageShaderRead)) {
+                sSceneCopy = a.resolveTexture;
+            }
             MTLRenderPassDepthAttachmentDescriptor *da = d.depthAttachment;
             da.resolveTexture = r; da.depthResolveFilter = MTLMultisampleDepthResolveFilterSample0;
             MTLStoreAction s = da.storeAction;
             da.storeAction = (s == MTLStoreActionStore || s == MTLStoreActionStoreAndMultisampleResolve) ? MTLStoreActionStoreAndMultisampleResolve : MTLStoreActionMultisampleResolve;
-            sMainMS = c0; sDepthRes = r; sHas3D = YES; sValid = NO;
+            sDepthRes = r; sHas3D = YES;
         }
+        sMainMS = c0; sValid = NO;
     }
     id e = o_newEnc(self, c, d);
     if (e) {
+        TS3EncRef es = newState(e);
         if (c0 == sMainMS && sMainMS) {
             uint64_t info = 1 | ((uint64_t)(z ? z.pixelFormat : 0) << 8) | ((uint64_t)(d.stencilAttachment.texture ? d.stencilAttachment.texture.pixelFormat : 0) << 24);
-            objc_setAssociatedObject(e, &kEncInfoKey, @(info), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(e, &kEncCBKey, self, OBJC_ASSOCIATION_ASSIGN);
+            es->info = info; es->cb = self;
             if (a.resolveTexture && !z) sTileR = a.resolveTexture;   // vraie résolution : la copie va suivre
         }
         tracePass(self, d, e, "");
     }
     return e;
 }
-static BOOL encIsMain(id e) { return ([objc_getAssociatedObject(e, &kEncInfoKey) unsignedLongLongValue] & 1) != 0; }
-static void endDummy(id e, voidSel_t orig, SEL c) {
-    id<MTLCommandBuffer> cb = objc_getAssociatedObject(e, &kDummyKey);
+static void endDummy(id e, id<MTLCommandBuffer> cb, voidSel_t orig, SEL c) {
     orig(e, c); [cb commit];                        // tampon vide : rien n'est exécuté, mais la file se libère
 }
 static void my_endEnc(id self, SEL c) {
-    if (isDummy(self)) { endDummy(self, o_endEnc, c); return; }
-    if (gTileFix >= 2 && !isDummy(self) && encIsMain(self) && sValid && !objc_getAssociatedObject(self, &kNonTonemapKey)
-        && ([objc_getAssociatedObject(self, &kEncInfoKey) unsignedLongLongValue] >> 8) != 0) {   // passe de tuile (avec profondeur)
-        sDeferred = self; sDeferredCB = objc_getAssociatedObject(self, &kEncCBKey);
+    TS3EncRef es = TS3EncGet(self);
+    if (es->dummyCB) { endDummy(self, es->dummyCB, o_endEnc, c); return; }
+    if (gTileFix >= 2 && (es->info & 1) && sValid && !es->nonTonemap && (es->info >> 8) != 0) {   // passe de tuile (avec profondeur)
+        sDeferred = self; sDeferredCB = es->cb;
         return;                                     // laissé ouvert : la tuile suivante continuera dedans
     }
     o_endEnc(self, c);
@@ -311,22 +363,20 @@ static id my_newBlit(id self, SEL c) {
     flushTiles(self);
     return o_newBlit(self, c);
 }
-static void my_endBlit(id self, SEL c) { if (isDummy(self)) { endDummy(self, o_endBlit, c); return; } o_endBlit(self, c); }
+static void my_endBlit(id self, SEL c) { if (isDummy(self)) { endDummy(self, objc_getAssociatedObject(self, &kDummyKey), o_endBlit, c); return; } o_endBlit(self, c); }
 static id my_newCompute(id self, SEL c) { flushTiles(self); return o_newCompute(self, c); }
 static void my_commit(id self, SEL c) { if (isDummy(self)) { o_commit(self, c); return; } if (sPending && sFlushResolves < 3) TL("commit avec résolution due"); flushTiles(self); o_commit(self, c); }
 
 // ---------- copies ----------
 static void noteCopy(id blit, id src, id dst) {
     if (isDummy(blit)) return;
-    if (src == sTileR && sMainMS) { sSceneCopy = dst; sValid = YES; }
+    if (src == sTileR && sMainMS) sValid = YES;
     if (atomic_load(&sTrace)) FLg("COPIE %p (%lux%lu) -> %p", src, (unsigned long)((id<MTLTexture>)src).width, (unsigned long)((id<MTLTexture>)src).height, dst);
 }
 static void my_copyT(id self, SEL c, id src, NSUInteger ss, NSUInteger sl, MTLOrigin so, MTLSize sz, id dst, NSUInteger ds, NSUInteger dl, MTLOrigin dorg) {
     if (isDummy(self)) {
         if (src == sTileR) return;                  // copie redondante de la série : sautée
         TL("ANOMALIE : copie inattendue pendant une série de tuiles (%p -> %p), faite quand même", src, dst);
-        id cb = objc_getAssociatedObject(self, &kEncCBKey);
-        (void)cb;
     }
     noteCopy(self, src, dst);
     o_copyT(self, c, src, ss, sl, so, sz, dst, ds, dl, dorg);
@@ -358,13 +408,13 @@ static id toonPipe(uint64_t info, MTLPixelFormat colorFmt, NSUInteger ms) {
 }
 static void drawToon(id enc) {
     id<MTLRenderCommandEncoder> e = enc;
-    uint64_t info = [objc_getAssociatedObject(enc, &kEncInfoKey) unsignedLongLongValue];
+    TS3EncRef es = TS3EncGet(enc); uint64_t info = es->info;
     id p = toonPipe(info, sMainMS.pixelFormat, sMainMS.sampleCount);
     if (!p || !sDepthRes) return;
     ToonParams P = sParams;
     if (atomic_load(&sDebug)) P.misc[0] = -1;
     BOOL copyOK = sSceneCopy && [(id<MTLTexture>)sSceneCopy width] == sMainMS.width && [(id<MTLTexture>)sSceneCopy height] == sMainMS.height;
-    P.misc[3] = copyOK ? 2 : 1;
+    P.misc[3] = copyOK ? 2 : 0;
     o_setPipe(e, @selector(setRenderPipelineState:), p);
     o_setDSS(e, @selector(setDepthStencilState:), sNoDepth);
     o_setCull(e, @selector(setCullMode:), MTLCullModeNone);
@@ -377,33 +427,33 @@ static void drawToon(id enc) {
     [e setFragmentBytes:&P length:sizeof P atIndex:14];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     // remettre l'état du jeu
-    id dss = objc_getAssociatedObject(enc, &kDSSKey); o_setDSS(e, @selector(setDepthStencilState:), dss ?: sDefaultDSS);
-    NSNumber *cull = objc_getAssociatedObject(enc, &kCullKey); o_setCull(e, @selector(setCullMode:), cull ? (MTLCullMode)cull.integerValue : MTLCullModeNone);
-    NSValue *v = objc_getAssociatedObject(enc, &kVPKey); if (v) [v getValue:&vp size:sizeof vp]; o_setVP(e, @selector(setViewport:), vp);
-    NSValue *s = objc_getAssociatedObject(enc, &kScKey); if (s) [s getValue:&sr size:sizeof sr]; else sr = (MTLScissorRect){ 0, 0, sMainMS.width, sMainMS.height };
+    o_setDSS(e, @selector(setDepthStencilState:), es->dss ?: sDefaultDSS);
+    o_setCull(e, @selector(setCullMode:), es->cull);
+    if (es->hasVP) vp = es->vp; o_setVP(e, @selector(setViewport:), vp);
+    if (es->hasSc) sr = es->sc; else sr = (MTLScissorRect){ 0, 0, sMainMS.width, sMainMS.height };
     o_setSc(e, @selector(setScissorRect:), sr);
     if (sToonDraws++ < 3 || sToonDraws % 3000 == 0) TL("filtre dessiné avant l'interface (%lu) : profondeur %p, copie %s", sToonDraws, sDepthRes, copyOK ? "oui" : "non");
 }
 static void my_setPipe(id self, SEL c, id p) {
-    if (isDummy(self)) { o_setPipe(self, c, p); return; }
+    TS3EncRef es = TS3EncGet(self);
+    if (es->dummyCB) { o_setPipe(self, c, p); return; }
     int fl = pipeFlags(p);
-    if (p && encIsMain(self)) {
-        if (!(fl & PF_TONEMAP)) { sValid = NO; objc_setAssociatedObject(self, &kNonTonemapKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    if (p && (es->info & 1)) {
+        if (!(fl & PF_TONEMAP)) { sValid = NO; es->nonTonemap = YES; }
         if (gToon && atomic_load(&sPreset) > 0 && !sToonDone && sHas3D && (fl & PF_UI)) { sToonDone = YES; drawToon(self); }
     }
     if (p && !atomic_load(&s3DFrame) && (fl & PF_3D)) { atomic_store(&s3DFrame, atomic_load(&sFrame) + 1); TL("scène 3D vue à l'image %lu", atomic_load(&sFrame)); }
     if (atomic_load(&sTrace) && p) {
-        int pc = [objc_getAssociatedObject(self, &kPipeCntKey) intValue];
-        if (pc < 40) { objc_setAssociatedObject(self, &kPipeCntKey, @(pc + 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (es->pipeCnt < 40) { es->pipeCnt++;
             NSString *sg = objc_getAssociatedObject(p, &kSigKey);
-            FLg("   [passe %lu] %s%s", [objc_getAssociatedObject(self, &kPassKey) unsignedLongValue], (fl & PF_TONEMAP) ? "TUILE " : "", sg.UTF8String ?: "?"); }
+            FLg("   [passe %lu] %s%s", es->pass, (fl & PF_TONEMAP) ? "TUILE " : "", sg.UTF8String ?: "?"); }
     }
     o_setPipe(self, c, p);
 }
-static void my_setDSS(id self, SEL c, id st) { objc_setAssociatedObject(self, &kDSSKey, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC); o_setDSS(self, c, st); }
-static void my_setCull(id self, SEL c, MTLCullMode m) { objc_setAssociatedObject(self, &kCullKey, @(m), OBJC_ASSOCIATION_RETAIN_NONATOMIC); o_setCull(self, c, m); }
-static void my_setVP(id self, SEL c, MTLViewport v) { objc_setAssociatedObject(self, &kVPKey, [NSValue valueWithBytes:&v objCType:@encode(MTLViewport)], OBJC_ASSOCIATION_RETAIN_NONATOMIC); o_setVP(self, c, v); }
-static void my_setSc(id self, SEL c, MTLScissorRect r) { objc_setAssociatedObject(self, &kScKey, [NSValue valueWithBytes:&r objCType:@encode(MTLScissorRect)], OBJC_ASSOCIATION_RETAIN_NONATOMIC); o_setSc(self, c, r); }
+static void my_setDSS(id self, SEL c, id st) { TS3EncRef es = TS3EncGet(self); if (es->dss != st) es->dss = st; o_setDSS(self, c, st); }
+static void my_setCull(id self, SEL c, MTLCullMode m) { TS3EncGet(self)->cull = m; o_setCull(self, c, m); }
+static void my_setVP(id self, SEL c, MTLViewport v) { TS3EncRef es = TS3EncGet(self); es->vp = v; es->hasVP = YES; o_setVP(self, c, v); }
+static void my_setSc(id self, SEL c, MTLScissorRect r) { TS3EncRef es = TS3EncGet(self); es->sc = r; es->hasSc = YES; o_setSc(self, c, r); }
 
 // ---------- fin d'image ----------
 static void my_present(id self, SEL c, id dr) {
@@ -411,7 +461,7 @@ static void my_present(id self, SEL c, id dr) {
     unsigned long f = atomic_fetch_add(&sFrame, 1);
     if (f % 3000 == 0 && f) TL("image %lu : résolutions sautées %lu, passes fusionnées %lu, résolutions finales %lu, filtre %lu",
                                f, sSkippedResolves, sMerged, sFlushResolves, sToonDraws);
-    sHas3D = NO; sToonDone = NO; sValid = NO; sSkipBlit = NO;
+    sSceneCopy = nil; sHas3D = NO; sToonDone = NO; sValid = NO; sSkipBlit = NO;
     int t = atomic_load(&sTrace);
     if (t) { FLg("==== PRÉSENTATION image %lu (drawable %p) ====", f, dr); atomic_store(&sTrace, t - 1); if (t == 1) FLg("==== fin du relevé ====\n"); }
     else { unsigned long s3 = atomic_load(&s3DFrame);
@@ -431,7 +481,7 @@ void TS3ToonInit(void) {
       atomic_store(&sPreset, sv >= 0 ? sv : (gToon > 0 && gToon < kToonPresetCount ? gToon : 0)); }
     TL("=== filtre de rendu : style %d, correctif des tuiles %d ===", atomic_load(&sPreset), gTileFix);
     loadParams();
-    sResolveForDepth = [NSMapTable weakToStrongObjectsMapTable];
+    sResolves = [NSMapTable weakToStrongObjectsMapTable];
     sToonPipes = [NSMutableDictionary new];
     sDev = MTLCreateSystemDefaultDevice();
     sDummyQ = [sDev newCommandQueue];
@@ -490,9 +540,9 @@ void TS3ToonInit(void) {
             NSString *k = ev.charactersIgnoringModifiers.lowercaseString;
             if (gToon > 0 && [k isEqualToString:@"c"]) {
                 int p = (atomic_load(&sPreset) + 1) % kToonPresetCount; atomic_store(&sPreset, p); loadParams(); saveStyle(p);
-                say(presetName(p)); return nil;
+                say(filterSpeech(p)); return nil;
             }
-            if (gToon > 0 && [k isEqualToString:@"u"]) { loadParams(); say(isFR() ? @"réglages relus" : @"settings reloaded"); return nil; }
+            if (gToon > 0 && [k isEqualToString:@"u"]) { loadParams(); say(filterSpeech(kToonPresetCount)); return nil; }
             if (!gToonDebug) return ev;
             if ([k isEqualToString:@"g"]) { int d = !atomic_load(&sDebug); atomic_store(&sDebug, d); say(d ? @"vue de contrôle" : @"vue normale"); return nil; }
             if ([k isEqualToString:@"l"]) { atomic_store(&sPassNo, 0); FLg("==== relevé demandé (Ctrl+Option+L) ===="); atomic_store(&sTrace, 3); say(@"relevé"); return nil; }

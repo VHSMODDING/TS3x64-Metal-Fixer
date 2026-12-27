@@ -1,3 +1,13 @@
+## TS3 Mac Fixer 1.7.0 (unreleased)
+
+- Added **Light propagation** (beta) under **Light and colours**. Lamp light can reach other floors through openings and illuminate walls above foundations. Indoor light halos are softer. Press **Control + Option + E** to toggle the effect in game.
+
+- Added **Tips** after **Launcher**. It brings together personal advice on iCloud Drive, simler90’s Gameplay Core Mod and NRaas mods.
+
+- Added an optional **Rock Climbing Wall** fix under **Gameplay and UI**. Sims can climb solo or train using animations from the installed Store object. Training improves Athletic skill and Fun. Two selectable young adult or older Sims from the same household can race on two free walls less than 10 units apart on the same level. All three activities build Athletic skill and count towards strength training. Race messages are available in French and English.
+- Reduced scenery showing through Sims, sharpening halos and heavy contact shadows in **In-game colours**.
+- Added German, Spanish, Italian, Portuguese, Dutch, Danish, Finnish, Norwegian Bokmål, Swedish, Polish, Czech, Hungarian, Greek and Russian to the app, spoken filter names and solo climbing and training actions.
+
 ## TS3 Mac Fixer 1.6.1
 
 - Fixed: the app was shown in French on every Mac that was not set to English. It is now in French on a French Mac and in English everywhere else.

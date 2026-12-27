@@ -7,6 +7,7 @@
 #import <objc/runtime.h>
 #import <stdatomic.h>
 #import <pthread.h>
+#import "encstate.h"
 
 int gRedFix = 0, gRedBisect = 0, gDrawSkip = 0, gSnowFix = 0, gWinFix = 0, gFrostGuard = 0, gPaintFix = 0;
 static FILE *sL;
@@ -97,9 +98,18 @@ static uint64_t tagFor(NSString *src) {
 }
 static void setTag(id o, uint64_t t) { objc_setAssociatedObject(o, &kTagKey, @(t), OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
 static uint64_t getTag(id o) { NSNumber *n = o ? objc_getAssociatedObject(o, &kTagKey) : nil; return n.unsignedLongLongValue; }
+static uint64_t pipeTagOf(id p) {
+    static __thread TS3PipeSlot c[256];
+    if (!p) return 0;
+    const void *k = (__bridge const void *)p; unsigned long g = atomic_load_explicit(&gTS3PipeGen, memory_order_acquire);
+    TS3PipeSlot *e = &c[((uintptr_t)k >> 4 ^ (uintptr_t)k >> 12) & 255];
+    if (e->p == k && e->gen == g) return e->v;
+    e->v = getTag(p); e->p = k; e->gen = g; return e->v;
+}
+static void setPipeTag(id p, uint64_t t) { setTag(p, t); atomic_fetch_add(&gTS3PipeGen, 1); }
 
 // bibliothèques compilées depuis le source
-static char kSrcKey, kPSrcKey, kIdxKey, kSlotKey, kSetKey;
+static char kSrcKey, kPSrcKey, kIdxKey, kSlotKey;
 static void keepSrc(id p, MTLRenderPipelineDescriptor *d) {
     id vs = objc_getAssociatedObject(d.vertexFunction, &kSrcKey), fs = objc_getAssociatedObject(d.fragmentFunction, &kSrcKey);
     if (fs) {
@@ -150,7 +160,7 @@ static newPipe_t o_newPipe;
 static id my_newPipe(id self, SEL c, MTLRenderPipelineDescriptor *d, NSError **e) {
     id p = o_newPipe(self, c, d, e);
     if (p) keepSrc(p, d);
-    if (p) { uint64_t t = pipeTag(d); setTag(p, t); static int k; if (k++ < 5) DL("pipeline %p tag=0x%llx", p, t); }
+    if (p) { uint64_t t = pipeTag(d); setPipeTag(p, t); static int k; if (k++ < 5) DL("pipeline %p tag=0x%llx", p, t); }
     return p;
 }
 typedef void (*newPipeAsync_t)(id, SEL, MTLRenderPipelineDescriptor *, MTLNewRenderPipelineStateCompletionHandler);
@@ -158,13 +168,13 @@ static newPipeAsync_t o_newPipeAsync;
 static void my_newPipeAsync(id self, SEL c, MTLRenderPipelineDescriptor *d, MTLNewRenderPipelineStateCompletionHandler h) {
     uint64_t t = pipeTag(d);
     MTLRenderPipelineDescriptor *dc = [d copy];
-    o_newPipeAsync(self, c, d, ^(id<MTLRenderPipelineState> p, NSError *e) { if (p) { setTag(p, t); keepSrc(p, dc); } h(p, e); });
+    o_newPipeAsync(self, c, d, ^(id<MTLRenderPipelineState> p, NSError *e) { if (p) { setPipeTag(p, t); keepSrc(p, dc); } h(p, e); });
 }
 typedef id (*newPipeRefl_t)(id, SEL, MTLRenderPipelineDescriptor *, MTLPipelineOption, MTLAutoreleasedRenderPipelineReflection *, NSError **);
 static newPipeRefl_t o_newPipeRefl;
 static id my_newPipeRefl(id self, SEL c, MTLRenderPipelineDescriptor *d, MTLPipelineOption o, MTLAutoreleasedRenderPipelineReflection *r, NSError **e) {
     id p = o_newPipeRefl(self, c, d, o, r, e);
-    if (p) { setTag(p, pipeTag(d)); keepSrc(p, d); }
+    if (p) { setPipeTag(p, pipeTag(d)); keepSrc(p, d); }
     return p;
 }
 
@@ -183,17 +193,19 @@ static int objIndex(id p) {
 }
 
 // encodeur : pipeline courante -> sauter ou non
-static char kCurIdxKey, kTgtKey; static NSMutableDictionary *sRedTgt; static _Atomic unsigned long sIdxDraws[128];
-static char kSkipKey, kMainKey, kSnowObjKey, kCurPipeKey, kCurTagKey, kCurPipeKey2;
+static NSMutableDictionary *sRedTgt; static _Atomic unsigned long sIdxDraws[128];
 typedef id (*newEnc_t)(id, SEL, MTLRenderPassDescriptor *);
 static newEnc_t o_newEnc;
 static id my_newEnc(id self, SEL c, MTLRenderPassDescriptor *d) {
     id e = o_newEnc(self, c, d);
     id<MTLTexture> z = d.depthAttachment.texture;
-    if (e && z) objc_setAssociatedObject(e, &kMainKey, z.width != z.height ? @1 : @2, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (e && gRedFix) { id<MTLTexture> c0 = d.colorAttachments[0].texture;
-        objc_setAssociatedObject(e, &kTgtKey, [NSString stringWithFormat:@"couleur %@ fmt=%lu %lux%lu | profondeur %@", c0 ? @"oui" : @"non",
-            (unsigned long)c0.pixelFormat, (unsigned long)c0.width, (unsigned long)c0.height, z ? [NSString stringWithFormat:@"%lux%lu", (unsigned long)z.width, (unsigned long)z.height] : @"non"], OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    TS3EncRef st = TS3EncFresh(e);
+    if (st) {
+        st->kind = z ? (z.width != z.height ? 1 : 2) : 0;
+        if (gRedFix) { id<MTLTexture> c0 = d.colorAttachments[0].texture;
+            st->hasC = c0 != nil; st->cFmt = (uint32_t)c0.pixelFormat; st->cW = (uint32_t)c0.width; st->cH = (uint32_t)c0.height;
+            st->hasZ = z != nil; st->zW = (uint32_t)z.width; st->zH = (uint32_t)z.height; }
+    }
     return e;
 }
 typedef struct { uint64_t tag; unsigned long main, square; } PipeStat;
@@ -202,9 +214,9 @@ typedef void (*setPipe_t)(id, SEL, id);
 static setPipe_t o_setPipe;
 static void my_setPipe(id self, SEL c, id p) {
     int m = atomic_load(&sMode);
-    uint64_t t = getTag(p);
+    uint64_t t = pipeTagOf(p); TS3EncRef st = TS3EncGet(self);
     BOOL depthOnly = (t & 2) != 0, snow = (t & 4) != 0;
-    int kind = [objc_getAssociatedObject(self, &kMainKey) intValue];   // 1 écran principal, 2 carré, 0 sans profondeur
+    int kind = st->kind;   // 1 écran principal, 2 carré, 0 sans profondeur
     BOOL skip = NO;
     if (m == G_UNCL) skip = p && (t & ~(2ull | (1ull << G_NOTEX))) == 0;
     else if (m > 0 && (m <= 10 || (m >= 16 && m <= 22) || m >= 28)) skip = (t & (1ull << m)) != 0;
@@ -215,16 +227,16 @@ static void my_setPipe(id self, SEL c, id p) {
     else if (m == 15) skip = depthOnly && snow && kind == 1;
     if (gSnowFix && depthOnly && snow && kind == 1) skip = YES;
     if (gRedFix && (t & (1ull << G_RED))) skip = YES;
-    if (p && (t & (gRedBisect ? (1ull << G_NOTEX) : (1ull << 16))) == 0) objc_setAssociatedObject(self, &kCurIdxKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    st->curIdx = p ? -1 : st->curIdx;
     if ((t & (gRedBisect ? (1ull << G_NOTEX) : (1ull << 16))) && p) {
-        int idx = objIndex(p); objc_setAssociatedObject(self, &kCurIdxKey, @(idx), OBJC_ASSOCIATION_RETAIN_NONATOMIC); int b = atomic_load(&sBis), lo = atomic_load(&sLo), hi = atomic_load(&sHi);
+        int idx = objIndex(p); st->curIdx = idx; int b = atomic_load(&sBis), lo = atomic_load(&sLo), hi = atomic_load(&sHi);
         if (b == 1) { int mid = (lo + hi) / 2; if (idx >= lo && idx < mid) skip = YES; }
         else if (b == 2 && idx == lo) skip = YES;
     }
-    objc_setAssociatedObject(self, &kSnowObjKey, (t & (1ull << 16)) ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(self, &kSetKey, @0, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(self, &kCurPipeKey, (t & (1ull << 16)) ? p : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (depthOnly) {
+    st->snowObj = (t & (1ull << 16)) != 0;
+    st->setMask = 0;
+    st->snowPipe = st->snowObj ? p : nil;
+    if (depthOnly && gDrawSkip) {   // statistiques de la bissection seulement
         int expected = 0;
         if (atomic_compare_exchange_strong(&sPSLock, &expected, 1)) {
             int i = 0; for (; i < sNPS; i++) if (sPS[i].tag == t) break;
@@ -233,40 +245,30 @@ static void my_setPipe(id self, SEL c, id p) {
             atomic_store(&sPSLock, 0);
         }
     }
-    objc_setAssociatedObject(self, &kSkipKey, skip ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(self, &kCurTagKey, @(t), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (gDrawSkip || gPaintFix) objc_setAssociatedObject(self, &kCurPipeKey2, (t & (1ull << 28)) ? p : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    st->skip = skip; st->tag = t;
+    st->weightPipe = (t & (1ull << 28)) ? p : nil;
     o_setPipe(self, c, p);
 }
 // --- textures de fragment fournies depuis le dernier changement de pipeline
 typedef void (*setFT_t)(id, SEL, id, NSUInteger);
 static setFT_t o_setFT;
-static char kBoundKey;
-static NSPointerArray *boundOf(id enc) {
-    NSPointerArray *a = objc_getAssociatedObject(enc, &kBoundKey);
-    if (!a) { a = [NSPointerArray strongObjectsPointerArray]; a.count = 32; objc_setAssociatedObject(enc, &kBoundKey, a, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-    return a;
-}
 static void my_setFT(id self, SEL c, id tex, NSUInteger idx) {
-    if ((gDrawSkip || gPaintFix) && idx < 32) [boundOf(self) replacePointerAtIndex:idx withPointer:(__bridge void *)tex];
-    if (idx < 32) { uint32_t m = [objc_getAssociatedObject(self, &kSetKey) unsignedIntValue]; objc_setAssociatedObject(self, &kSetKey, @(m | (1u << idx)), OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    if (idx < 32) { TS3EncRef st = TS3EncGet(self); st->bound[idx] = tex; st->setMask |= 1u << idx; }
     o_setFT(self, c, tex, idx);
 }
 typedef void (*setFTs_t)(id, SEL, const id __unsafe_unretained *, NSRange);
 static setFTs_t o_setFTs;
 static void my_setFTs(id self, SEL c, const id __unsafe_unretained *texs, NSRange r) {
-    uint32_t m = [objc_getAssociatedObject(self, &kSetKey) unsignedIntValue];
-    for (NSUInteger i = r.location; i < r.location + r.length && i < 32; i++) { m |= 1u << i;
-        if (gDrawSkip || gPaintFix) [boundOf(self) replacePointerAtIndex:i withPointer:(__bridge void *)texs[i - r.location]]; }
-    objc_setAssociatedObject(self, &kSetKey, @(m), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    TS3EncRef st = TS3EncGet(self);
+    for (NSUInteger i = r.location; i < r.location + r.length && i < 32; i++) { st->setMask |= 1u << i; st->bound[i] = texs[i - r.location]; }
     o_setFTs(self, c, texs, r);
 }
 static id sBlack2D, sBlackCube;
 static NSMutableSet *sReported;
 static void frostCheck(id enc) {
-    id p = objc_getAssociatedObject(enc, &kCurPipeKey); if (!p) return;
+    TS3EncRef es = TS3EncGet(enc); id p = es->snowPipe; if (!p) return;
     NSArray *info = objc_getAssociatedObject(p, &kSlotKey); if (!info) return;
-    uint32_t need = [info[0] unsignedIntValue], have = [objc_getAssociatedObject(enc, &kSetKey) unsignedIntValue], miss = need & ~have;
+    uint32_t need = [info[0] unsignedIntValue], have = es->setMask, miss = need & ~have;
     if (!miss) return;
     NSArray *names = info[1]; int idx = [objc_getAssociatedObject(p, &kIdxKey) intValue];
     NSString *key = [NSString stringWithFormat:@"%d/%x", idx, miss];
@@ -283,7 +285,7 @@ static void frostCheck(id enc) {
 }
 
 // --- neige des fenêtres : départager la couche de neige et la fenêtre (z-fighting)
-static char kDescKey, kVarKey, kDSSKey, kBiasKey;
+static char kDescKey, kVarKey;
 static _Atomic unsigned long sSnowObjCmp[8];
 typedef id (*newDSS_t)(id, SEL, MTLDepthStencilDescriptor *);
 static newDSS_t o_newDSS;
@@ -295,14 +297,13 @@ static id my_newDSS(id self, SEL c, MTLDepthStencilDescriptor *d) {
 typedef void (*setDSS_t)(id, SEL, id);
 static setDSS_t o_setDSS;
 static void my_setDSS(id self, SEL c, id st) {
-    objc_setAssociatedObject(self, &kDSSKey, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    TS3EncRef es = TS3EncGet(self); if (es->dssWin != st) es->dssWin = st;
     o_setDSS(self, c, st);
 }
 typedef void (*setBias_t)(id, SEL, float, float, float);
 static setBias_t o_setBias;
 static void my_setBias(id self, SEL c, float b, float sl, float cl) {
-    float v[3] = { b, sl, cl };
-    objc_setAssociatedObject(self, &kBiasKey, [NSData dataWithBytes:v length:sizeof v], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    TS3EncRef st = TS3EncGet(self); st->bias[0] = b; st->bias[1] = sl; st->bias[2] = cl;
     o_setBias(self, c, b, sl, cl);
 }
 static id variantOf(id st) {
@@ -319,9 +320,9 @@ static id variantOf(id st) {
 }
 static int winLevel(void) { int m = atomic_load(&sMode); return (m >= 23 && m <= 26) ? m - 22 : gWinFix; }
 static int preWin(id enc) {
-    if (!objc_getAssociatedObject(enc, &kSnowObjKey)) return 0;
+    TS3EncRef es = TS3EncGet(enc); if (!es->snowObj) return 0;
     frostCheck(enc);
-    id st = objc_getAssociatedObject(enc, &kDSSKey);
+    id st = es->dssWin;
     MTLDepthStencilDescriptor *d = st ? objc_getAssociatedObject(st, &kDescKey) : nil;
     if (d) atomic_fetch_add(&sSnowObjCmp[d.depthCompareFunction & 7], 1);
     int lvl = winLevel(); if (!lvl || !o_setDSS || !o_setBias) return 0;
@@ -332,10 +333,9 @@ static int preWin(id enc) {
     return 1;
 }
 static void postWin(id enc) {
-    id st = objc_getAssociatedObject(enc, &kDSSKey);
+    TS3EncRef es = TS3EncGet(enc); id st = es->dssWin;
     if (st) o_setDSS(enc, @selector(setDepthStencilState:), st);
-    NSData *bv = objc_getAssociatedObject(enc, &kBiasKey); float z[3] = { 0, 0, 0 };
-    const float *v = bv ? bv.bytes : z;
+    const float *v = es->bias;
     o_setBias(enc, @selector(setDepthBias:slopeScale:clamp:), v[0], v[1], v[2]);
 }
 
@@ -351,16 +351,40 @@ static void zoneStats(const uint8_t *p, NSUInteger w, NSUInteger h, NSUInteger b
     if (nz) snprintf(out, n, "%lu/%lu points peints, zone x %lu-%lu y %lu-%lu", nz, (unsigned long)(w * h), (unsigned long)x0, (unsigned long)x1, (unsigned long)y0, (unsigned long)y1);
     else snprintf(out, n, "0/%lu points peints (vide)", (unsigned long)(w * h));
 }
-static NSUInteger bppOf(MTLPixelFormat f) { return f == MTLPixelFormatR8Unorm || f == MTLPixelFormatA8Unorm ? 1 : f == MTLPixelFormatRG8Unorm ? 2 : 4; }
+// Octets par pixel des seuls formats non compressés de 8 bits par canal ; 0 = format inconnu.
+// Avant : 4 octets supposés pour tout format inconnu (16 bits, flottant, compressé...), ce qui pouvait
+// lire ou écrire hors des tampons. Un format inconnu est maintenant laissé tel quel.
+static NSUInteger bppOf(MTLPixelFormat f) {
+    switch (f) {
+        case MTLPixelFormatR8Unorm: case MTLPixelFormatA8Unorm: return 1;
+        case MTLPixelFormatRG8Unorm: return 2;
+        case MTLPixelFormatRGBA8Unorm: case MTLPixelFormatRGBA8Unorm_sRGB:
+        case MTLPixelFormatBGRA8Unorm: case MTLPixelFormatBGRA8Unorm_sRGB: return 4;
+        default: return 0;
+    }
+}
+// La texture peut-elle être copiée et fusionnée sans risque ? 2D simple, format connu, taille raisonnable.
+static BOOL paintable(id<MTLTexture> t) {
+    return t && bppOf(t.pixelFormat) && t.textureType == MTLTextureType2D && t.sampleCount == 1
+        && t.width > 0 && t.height > 0 && t.width <= 4096 && t.height <= 4096;
+}
+// Une région envoyée par le jeu est-elle lisible sans dépasser ? (dans la texture, lignes assez longues)
+static BOOL regionOK(id<MTLTexture> t, MTLRegion r, NSUInteger bpr) {
+    NSUInteger b = bppOf(t.pixelFormat);
+    return b && r.size.depth == 1 && r.origin.z == 0 && r.size.width > 0 && r.size.height > 0
+        && r.origin.x <= t.width && r.size.width <= t.width - r.origin.x
+        && r.origin.y <= t.height && r.size.height <= t.height - r.origin.y && bpr >= r.size.width * b;
+}
 static void weightSeen(id enc) {
-    id p = objc_getAssociatedObject(enc, &kCurPipeKey2); if (!p) return;
+    TS3EncRef es = TS3EncGet(enc); id p = es->weightPipe; if (!p) return;
     NSArray *info = objc_getAssociatedObject(p, &kSlotKey); if (!info) return;
     NSUInteger slot = [info[1] indexOfObject:@"WeightMap"]; if (slot == NSNotFound || slot >= 32) return;
-    id<MTLTexture> t = (__bridge id)[boundOf(enc) pointerAtIndex:slot]; if (!t) return;
+    id<MTLTexture> t = es->bound[slot]; if (!t) return;
     BOOL first; @synchronized (sWeightSeen) { first = ![sWeightSeen containsObject:t]; if (first) [sWeightSeen addObject:t]; }
     if (!first) return;
     char st[160] = "contenu illisible (texture privée)";
-    if (t.storageMode != MTLStorageModePrivate && t.width <= 4096 && t.height <= 4096) {
+    if (t.storageMode != MTLStorageModePrivate && !paintable(t)) snprintf(st, sizeof st, "format %lu non pris en charge : laissée telle quelle", (unsigned long)t.pixelFormat);
+    else if (t.storageMode != MTLStorageModePrivate) {
         NSUInteger b = bppOf(t.pixelFormat), bpr = t.width * b; NSMutableData *buf = [NSMutableData dataWithLength:bpr * t.height];
         if (o_gb) o_gb(t, @selector(getBytes:bytesPerRow:fromRegion:mipmapLevel:), buf.mutableBytes, bpr, MTLRegionMake2D(0, 0, t.width, t.height), 0);
         else [t getBytes:buf.mutableBytes bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, t.width, t.height) mipmapLevel:0];
@@ -375,7 +399,7 @@ static void weightSeen(id enc) {
 static NSData *mergeWeights(id<MTLTexture> t, MTLRegion r, const void *bytes, NSUInteger bpr, NSUInteger *outBpr) {
     NSMutableData *sh = objc_getAssociatedObject(t, &kShadowKey);
     NSUInteger b = bppOf(t.pixelFormat), W = t.width;
-    if (!sh || sh.length != W * t.height * b || r.origin.x + r.size.width > W || r.origin.y + r.size.height > t.height) return nil;
+    if (!sh || !paintable(t) || !regionOK(t, r, bpr) || sh.length != W * t.height * b) return nil;   // dans le doute, l'envoi du jeu passe tel quel
     NSUInteger ob = r.size.width * b; NSMutableData *out = [NSMutableData dataWithLength:ob * r.size.height];
     uint8_t *o = out.mutableBytes, *shp = sh.mutableBytes; const uint8_t *src = bytes;
     unsigned long kept = 0, fresh = 0;
@@ -395,7 +419,7 @@ typedef void (*rr_t)(id, SEL, MTLRegion, NSUInteger, NSUInteger, const void *, N
 static rr_t o_rrs;
 static void my_rrs(id self, SEL c, MTLRegion r, NSUInteger lvl, NSUInteger slice, const void *bytes, NSUInteger bpr, NSUInteger bpi) {
     BOOL known; @synchronized (sWeightSeen) { known = [sWeightSeen containsObject:self]; }
-    if (known && gDrawSkip && bytes && lvl == 0) { char st[160]; zoneStats(bytes, r.size.width, r.size.height, bpr, bppOf(((id<MTLTexture>)self).pixelFormat), st, sizeof st);
+    if (known && gDrawSkip && bytes && lvl == 0 && regionOK(self, r, bpr)) { char st[160]; zoneStats(bytes, r.size.width, r.size.height, bpr, bppOf(((id<MTLTexture>)self).pixelFormat), st, sizeof st);
         DL("[%.2f] ENVOI vers WeightMap %p région (%lu,%lu %lux%lu) : %s", CFAbsoluteTimeGetCurrent(), self, (unsigned long)r.origin.x, (unsigned long)r.origin.y,
            (unsigned long)r.size.width, (unsigned long)r.size.height, st); }
     if (known && gPaintFix && bytes && lvl == 0 && slice == 0) { NSUInteger ob; NSData *m = mergeWeights(self, r, bytes, bpr, &ob);
@@ -406,7 +430,7 @@ typedef void (*rr1_t)(id, SEL, MTLRegion, NSUInteger, const void *, NSUInteger);
 static rr1_t o_rr1;
 static void my_rr1(id self, SEL c, MTLRegion r, NSUInteger lvl, const void *bytes, NSUInteger bpr) {
     BOOL known; @synchronized (sWeightSeen) { known = [sWeightSeen containsObject:self]; }
-    if (known && gDrawSkip && bytes && lvl == 0) { char st[160]; zoneStats(bytes, r.size.width, r.size.height, bpr, bppOf(((id<MTLTexture>)self).pixelFormat), st, sizeof st);
+    if (known && gDrawSkip && bytes && lvl == 0 && regionOK(self, r, bpr)) { char st[160]; zoneStats(bytes, r.size.width, r.size.height, bpr, bppOf(((id<MTLTexture>)self).pixelFormat), st, sizeof st);
         DL("[%.2f] ENVOI vers WeightMap %p région (%lu,%lu %lux%lu) : %s", CFAbsoluteTimeGetCurrent(), self, (unsigned long)r.origin.x, (unsigned long)r.origin.y,
            (unsigned long)r.size.width, (unsigned long)r.size.height, st); }
     if (known && gPaintFix && bytes && lvl == 0) { NSUInteger ob; NSData *m = mergeWeights(self, r, bytes, bpr, &ob);
@@ -418,7 +442,7 @@ static void my_gb(id self, SEL c, void *out, NSUInteger bpr, MTLRegion r, NSUInt
     o_gb(self, c, out, bpr, r, lvl);
     unsigned long n = atomic_fetch_add(&sReadbacks, 1);
     if (n < 200) { id<MTLTexture> t = self; char st[160] = "";
-        if (out && lvl == 0) zoneStats(out, r.size.width, r.size.height, bpr, bppOf(t.pixelFormat), st, sizeof st);
+        if (out && lvl == 0 && regionOK(t, r, bpr)) zoneStats(out, r.size.width, r.size.height, bpr, bppOf(t.pixelFormat), st, sizeof st);
         DL("[%.2f] RELECTURE GPU->CPU getBytes %p %lux%lu fmt=%lu région %lux%lu : %s", CFAbsoluteTimeGetCurrent(), t, (unsigned long)t.width, (unsigned long)t.height,
            (unsigned long)t.pixelFormat, (unsigned long)r.size.width, (unsigned long)r.size.height, st); }
 }
@@ -432,15 +456,18 @@ static void my_ctb(id self, SEL c, id<MTLTexture> t, NSUInteger sl, NSUInteger l
 }
 
 static inline BOOL skipping(id enc) {
-    atomic_fetch_add(&sDraws, 1);
-    { uint64_t t = [objc_getAssociatedObject(enc, &kCurTagKey) unsignedLongLongValue];
-      for (int g = 28; g < NG; g++) if (t & (1ull << g)) atomic_fetch_add(&sGrpDraws[g], 1);
-      if ((gDrawSkip || gPaintFix) && (t & (1ull << 28))) weightSeen(enc);
-      if (gRedBisect) { NSNumber *ix = objc_getAssociatedObject(enc, &kCurIdxKey); if (ix && ix.intValue < 128) atomic_fetch_add(&sIdxDraws[ix.intValue], 1); } }
-    if (gRedFix && ([objc_getAssociatedObject(enc, &kCurTagKey) unsignedLongLongValue] & (1ull << G_RED))) {
-        NSString *k = objc_getAssociatedObject(enc, &kTgtKey) ?: @"?";
-        @synchronized (sRedTgt) { sRedTgt[k] = @([sRedTgt[k] unsignedLongValue] + 1); } }
-    if ((atomic_load(&sMode) || gSnowFix || gRedFix) && objc_getAssociatedObject(enc, &kSkipKey)) { atomic_fetch_add(&sSkipped, 1); return YES; }
+    TS3EncRef st = TS3EncGet(enc); uint64_t t = st->tag;
+    if (gDrawSkip) {   // compteurs de la bissection seulement
+        atomic_fetch_add(&sDraws, 1);
+        for (int g = 28; g < NG; g++) if (t & (1ull << g)) atomic_fetch_add(&sGrpDraws[g], 1);
+        if (gRedBisect && st->curIdx >= 0 && st->curIdx < 128) atomic_fetch_add(&sIdxDraws[st->curIdx], 1);
+    }
+    if ((gDrawSkip || gPaintFix) && (t & (1ull << 28))) weightSeen(enc);
+    if (gRedFix && (t & (1ull << G_RED))) {
+        if (!st->tgt) st->tgt = [NSString stringWithFormat:@"couleur %@ fmt=%u %ux%u | profondeur %@", st->hasC ? @"oui" : @"non", st->cFmt, st->cW, st->cH,
+            st->hasZ ? [NSString stringWithFormat:@"%ux%u", st->zW, st->zH] : @"non"];
+        @synchronized (sRedTgt) { sRedTgt[st->tgt] = @([sRedTgt[st->tgt] unsignedLongValue] + 1); } }
+    if (st->skip && (gSnowFix || gRedFix || atomic_load(&sMode))) { atomic_fetch_add(&sSkipped, 1); return YES; }
     return NO;
 }
 typedef void (*d1_t)(id, SEL, MTLPrimitiveType, NSUInteger, NSUInteger);
@@ -546,7 +573,7 @@ void TS3DrawSkipInit(void) {
     id<MTLRenderCommandEncoder> e = [[[dev newCommandQueue] commandBuffer] renderCommandEncoderWithDescriptor:rp];
     Class ec = object_getClass(e);
     { id<MTLCommandBuffer> cb = [[dev newCommandQueue] commandBuffer];
-      swz(object_getClass(cb), @selector(renderCommandEncoderWithDescriptor:), (IMP)my_newEnc, (IMP *)&o_newEnc); }
+      swz(object_getClass(cb), @selector(renderCommandEncoderWithDescriptor:), (IMP)my_newEnc, (IMP *)&o_newEnc); gTS3DrawHooks = o_newEnc != NULL; }
     swz(ec, @selector(setRenderPipelineState:), (IMP)my_setPipe, (IMP *)&o_setPipe);
     swz(ec, @selector(setDepthStencilState:), (IMP)my_setDSS, (IMP *)&o_setDSS);
     swz(ec, @selector(setFragmentTexture:atIndex:), (IMP)my_setFT, (IMP *)&o_setFT);

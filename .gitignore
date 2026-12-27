@@ -6,3 +6,31 @@ dylib-launcher/page_url.h
 /TS3 Mac Fixer.xcodeproj/
 /Description Nexus Mods*.txt
 /Description Mod The Sims*.txt
+
+# Copies de compilation, bibliothèques générées et images de distribution
+/build/
+/assets/libts3fix.dylib
+/assets/libts3launcherfix.dylib
+*.dmg
+*.app/
+page_url.h
+
+# Signature et notarisation locales
+/Signer.command
+/scripts/sign-*.sh
+*.certSigningRequest
+*.csr
+*.cer
+*.crt
+*.p12
+*.pfx
+*.p8
+*.pem
+*.key
+*.keychain
+*.keychain-db
+*.provisionprofile
+*.mobileprovision
+.env
+.env.*
+!.env.example

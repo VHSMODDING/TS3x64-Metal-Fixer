@@ -6,8 +6,8 @@ static const char *kToonPresetNamesEN[] = { "original colours", "HD", "vivid", "
 static const ToonParams kToonPresets[] = {
     // 0 : identique au jeu
     { { 0, 1, 0.03f, 0.001f }, { 0, 0, 0, 0 }, { 0, 0, 10, 0 }, { 0, 0.15f, 0, 0.004f } },
-    // 1 : HD — netteté adaptative maximale, profondeur (ombres de contact), contraste franc, couleurs justes
-    { { 0, 1, 0.03f, 0.001f }, { 1.0f, 0.2f, 0.2f, 0.05f }, { 0, 0.5f, 8, 0 }, { 0, 0.15f, 0.04f, 0.004f } },
+    // 1 : HD — netteté adaptative limitée aux contours, profondeur (ombres de contact), contraste franc, couleurs justes
+    { { 0, 1, 0.03f, 0.001f }, { 0.75f, 0.2f, 0.2f, 0.05f }, { 0, 0.24f, 4, 0 }, { 0, 0.15f, 0.04f, 0.004f } },
     // 2 : éclatant — pas de contours, couleurs vives et chaudes, image nette
     { { 0, 1, 0.03f, 0.001f }, { 0.5f, 0.45f, 0.12f, 0.2f }, { 0, 0.3f, 10, 0 }, { 0, 0.15f, 0.1f, 0.004f } },
     // 3 : cartoon — contours fins colorés, netteté, couleurs chaudes et vives, ombres de contact
