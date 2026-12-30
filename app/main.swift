@@ -131,7 +131,7 @@ let FIXES: [Fix] = [
     Fix(id: "resolution", name: tr("Native macOS resolutions"), detail: tr("Adds 1512×982, 1728×1117 and Apple Silicon sizes."), kind: .native, category: .screen),
     Fix(id: "fullscreen", name: tr("Fullscreen"), detail: tr("The game window covers the whole display."), kind: .native, category: .screen),
     Fix(id: "aniso", name: tr("Anisotropic filtering"), detail: tr("Sharper floors, roads and walls at angles. The interface and shadows are left untouched."), kind: .native, category: .screen, beta: true),
-    Fix(id: "pacing", name: tr("Steady frame pacing (120 Hz displays)"), detail: tr("On ProMotion and other displays above 75 Hz, the game shows its frames at a steady pace (60 fps on a 120 Hz display) instead of stuttering. No effect on 60 Hz displays."), kind: .native, category: .screen, beta: true),
+    Fix(id: "pacing", name: tr("Steady frame pacing (120 Hz displays)"), detail: tr("On ProMotion and other displays above 75 Hz, the game shows its frames at a steady pace (60 fps on a 120 Hz display) instead of stuttering. No effect on 60 Hz displays."), kind: .native, category: .screen),
     // Bugs graphiques
     Fix(id: "oceanwaves", name: tr("Invisible ocean waves"), detail: tr("Waves placed along beaches show up again (boat wakes, which use the same rendering, are fixed too). Built from your own game files."), kind: .generated, category: .visualBugs),
     Fix(id: "posters", name: tr("Posters and ads on buildings"), detail: tr("Movie posters on the theatre, large billboards and signs on community buildings show up again instead of a grey square. Built from your own game files."), kind: .generated, category: .visualBugs),
@@ -144,15 +144,18 @@ let FIXES: [Fix] = [
     // Lumière et couleurs
     Fix(id: "sunreflect", name: tr("Bluish lighting and reflections"), detail: tr("Natural-coloured light and reflections instead of the blue tint, indoors and outdoors. Requires the “Flickering frosted windows” and “Red pools” fixes (Visual bugs) to be active too."), kind: .shader, category: .lighting),
     Fix(id: "windowlight", name: tr("Brighter interiors"), detail: tr("Increases window light, including downloaded windows using a compatible light source. Adjusted to window size."), kind: .native, category: .lighting),
-    Fix(id: "lightlevels", name: tr("Light propagation"), detail: tr("Lamp light reaches the other floors through openings (mezzanine, stairwell) and the walls above the foundations, with softer, rounder halos indoors. Control + Option + E switches it on or off in game."), kind: .native, category: .lighting, beta: true),
+    Fix(id: "lightlevels", name: tr("Light propagation"), detail: tr("Lamp light reaches the other floors through openings (mezzanine, stairwell) and the walls above the foundations, with softer, rounder halos indoors. Control + Option + E switches it on or off in game."), kind: .native, category: .lighting),
     Fix(id: "nobloom", name: tr("Remove bloom (glow) effect"), detail: tr("Less washed-out image. Also removes the glow of lamps and headlights, and the heat haze in Egypt."), kind: .config, category: .lighting),
     Fix(id: "colors", name: tr("In-game colours"), detail: tr("Changes the look of the picture while you play: HD, vivid, cartoon, black and white, sepia or soft glow. Switch styles in game with the keyboard."), kind: .native, category: .lighting, beta: true),
     // Performances
     Fix(id: "gfxrules", name: tr("Recommended graphics settings for Apple Silicon"), detail: tr("Finer shadows, more detailed Sims and objects, ~4 GB resource memory. Set Sim quality to Very High in the game options."), kind: .config, category: .performance),
     Fix(id: "perfini", name: tr("Recommended performance settings for Apple Silicon"), detail: tr("More processing time for Sims, loading and textures; ~4 GB resource memory."), kind: .config, category: .performance),
+    Fix(id: "simulation", name: tr("Fewer freezes in the simulation"), detail: tr("Speeds up the game's scripts. Removes a script memory cleanup that runs constantly without ever finishing on Mac, and gives scripts more memory so the game pauses less often to clean it. Uses up to 2 GB more memory, depending on your Mac."), kind: .native, category: .performance, beta: true),
+    Fix(id: "soundcrackle", name: tr("Mac audio output at 96,000 Hz"), detail: tr("Switches the Mac's audio output to 96,000 Hz while you play, then puts your usual setting back when you quit."), kind: .native, category: .performance),
     Fix(id: "smoothpatch", name: "Smooth Patch", detail: tr("Smoother gameplay ([LazyDuchess](https://modthesims.info/m/10124945))."), kind: .package, category: .performance),
     // Jeu et interface
     Fix(id: "climbingwall", name: tr("Rock Climbing Wall"), detail: tr("Replaces the Store wall’s crashing interactions with solo climbing and training. Animations are available for young adults and older Sims. Two Sims can race on two nearby walls."), kind: .package, category: .gameplay),
+    Fix(id: "jamsound", name: tr("Silent instruments in jam sessions"), detail: tr("Every instrument is heard again when several Sims play together: drums, bass, guitar and piano."), kind: .native, category: .gameplay),
     Fix(id: "oceaninsect", name: tr("Ocean + insects clicking"), detail: tr("Makes the ocean, insects and collectibles clickable. Replaces UI.dll: if you use Tiny UI Fix, regenerate it afterwards."), kind: .override_, category: .gameplay),
     Fix(id: "sfprofont", name: tr("SF Font Bold"), detail: tr("macOS-style interface font."), kind: .override_, category: .gameplay),
     // Lanceur
@@ -165,7 +168,7 @@ let FIXES: [Fix] = [
 final class Engine: ObservableObject {
     @Published var gamePath: String = ""      // chemin du Sims3Launcher.app (ou The Sims 3.app)
     @Published var log: String = ""
-    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "redflashlots": true, "oceanwaves": true, "posters": true, "launcherfix": true]
+    @Published var enabled: [String: Bool] = ["resolution": true, "oceaninsect": true, "redpool": true, "snowwalls": true, "frostwindows": true, "sunreflect": true, "terrainpaint": true, "redflashlots": true, "oceanwaves": true, "posters": true, "jamsound": true, "launcherfix": true]
     @Published var busy = false
     @Published var result: Bool? = nil   // fin de la dernière opération : true = OK, false = échec
     @Published var showThanks = false    // pop-up de remerciement après « Appliquer » réussi
@@ -205,18 +208,19 @@ final class Engine: ObservableObject {
         let macos = (c as NSString).appendingPathComponent("MacOS")
         let hasDylib = fm.fileExists(atPath: (macos as NSString).appendingPathComponent("libts3fix.dylib"))
         var full = false, res = false
-        var aniso = false, pacing = false, snow = false, paint = false, windowLight = false, redFlash = false, colors = false, lightLevels = false
+        var aniso = false, pacing = false, snow = false, paint = false, windowLight = false, redFlash = false, colors = false, lightLevels = false, soundCrackle = false, simulation = false, jamSound = false
         if hasDylib, let conf = try? String(contentsOfFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), encoding: .utf8) {
             full = conf.contains("fullscreen=1"); res = conf.contains("resolution=1")
             aniso = conf.contains("aniso=1")
             // l'ancien « Triple buffering » (supprimé) est remplacé par « Images régulières »
             pacing = conf.contains("pacing=1") || (!conf.contains("pacing=") && conf.contains("buffering=1"))
             windowLight = conf.contains("windowlight=1"); snow = conf.contains("snowfix=1"); paint = conf.contains("paintfix=1"); redFlash = conf.contains("redfix=1")
-            colors = conf.contains("toon=1"); lightLevels = conf.contains("lightlevels=1")
-        } else if hasDylib { full = true; res = true; aniso = true }
+            colors = conf.contains("toon=1"); lightLevels = conf.contains("lightlevels=1"); soundCrackle = conf.contains("soundcrackle=1"); simulation = conf.contains("simgc=1")
+            jamSound = conf.contains("jamfix=1") || !conf.contains("jamfix=")   // nouveau : proposé coché aux installations existantes
+        } else if hasDylib { full = true; res = true; aniso = true; jamSound = true }
         let (f,r,a,bf,sw,tp,wl) = (full,res,aniso,pacing,snow,paint,windowLight)
         DispatchQueue.main.async { self.enabled["fullscreen"] = f; self.enabled["resolution"] = r; self.enabled["aniso"] = a; self.enabled["pacing"] = bf; self.enabled["snowwalls"] = sw; self.enabled["terrainpaint"] = tp; self.enabled["windowlight"] = wl }
-        let rfl = redFlash, col = colors, ll = lightLevels; DispatchQueue.main.async { self.enabled["redflashlots"] = rfl; self.enabled["colors"] = col; self.enabled["lightlevels"] = ll }
+        let rfl = redFlash, col = colors, ll = lightLevels, sc = soundCrackle, sim = simulation, jam = jamSound; DispatchQueue.main.async { self.enabled["redflashlots"] = rfl; self.enabled["colors"] = col; self.enabled["lightlevels"] = ll; self.enabled["soundcrackle"] = sc; self.enabled["simulation"] = sim; self.enabled["jamsound"] = jam }
         if let mods = userMods() {
             for (id, file) in packageFiles {
                 let on = fm.fileExists(atPath: (mods as NSString).appendingPathComponent(file))
@@ -457,7 +461,7 @@ final class Engine: ObservableObject {
         }
     }
 
-    let nativeIds = ["resolution","fullscreen","aniso","pacing","snowwalls","terrainpaint","windowlight","redflashlots","colors","lightlevels"]
+    let nativeIds = ["resolution","fullscreen","aniso","pacing","snowwalls","terrainpaint","windowlight","redflashlots","colors","lightlevels","soundcrackle","simulation","jamsound"]
     func applyNative(_ contents: String) -> Bool {
         let fm = FileManager.default
         let macos = (contents as NSString).appendingPathComponent("MacOS")
@@ -469,7 +473,7 @@ final class Engine: ObservableObject {
         backupOnce(contents)
         // config dans le dossier utilisateur (PAS dans MacOS/, sinon codesign refuse le bundle)
         func b(_ id: String) -> Int { (enabled[id] ?? false) ? 1 : 0 }
-        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\npacing=\(b("pacing"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nredfix=\(b("redflashlots"))\ntoon=\(fixAvailable("colors") ? b("colors") : 0)\nlightlevels=\(b("lightlevels"))\nss=0\n"
+        let conf = "fullscreen=\(b("fullscreen"))\nresolution=\(b("resolution"))\naniso=\(b("aniso"))\npacing=\(b("pacing"))\nsnowfix=\(b("snowwalls"))\npaintfix=\(b("terrainpaint"))\nwindowlight=\(b("windowlight"))\nredfix=\(b("redflashlots"))\ntoon=\(fixAvailable("colors") ? b("colors") : 0)\nlightlevels=\(b("lightlevels"))\nsoundcrackle=\(b("soundcrackle"))\nsimgc=\(b("simulation"))\nsimfast=\(b("simulation"))\nscriptheap=\(b("simulation") * 2000)\njamfix=\(b("jamsound"))\nss=0\n"
         try? conf.write(toFile: (supportDir as NSString).appendingPathComponent("ts3fixes.conf"), atomically: true, encoding: .utf8)
         // nettoyer un éventuel ancien conf mal placé
         try? FileManager.default.removeItem(atPath: (macos as NSString).appendingPathComponent("ts3fixes.conf"))
@@ -1315,6 +1319,10 @@ struct ContentView: View {
                                         if fix.id == "colors" {
                                           Group {
                                             VStack(alignment: .leading, spacing: 7) {
+                                                HStack(alignment: .top, spacing: 8) {
+                                                    Image(systemName: "exclamationmark.triangle")
+                                                    md(tr("**Edge Smoothing** must be on in the game's graphics options, otherwise the styles do not show.")).fixedSize(horizontal: false, vertical: true)
+                                                }
                                                 HStack(alignment: .top, spacing: 8) {
                                                     Image(systemName: "keyboard")
                                                     md(tr("In game, press **Control + Option + C** to switch to the next style; after Soft glow it goes back to the game's original colours. The style's name is announced and your choice is kept for your next sessions."))

@@ -1,4 +1,16 @@
-## TS3 Mac Fixer 1.7.0 (unreleased)
+## TS3 Mac Fixer 1.8.0
+
+- Added **Silent instruments in jam sessions**, on by default, under **Gameplay and UI**. When several Sims play together, the 64-bit Mac game writes the list of instruments in one format and reads it in another: only the first instrument is understood, and with three or more players no sound starts at all. The list is now read correctly, so drums, bass, guitar and piano are all heard.
+- Added **Fewer freezes in the simulation** (beta) under **Performance**. It speeds up the game's scripts and reduces freezes and stutters during play:
+  - the game looked up script types in a table sorted by name only, although 4,955 of them share the name "Definition". They are now sorted by their address;
+  - a script memory cleanup that ran 30 times per second on Mac without ever finishing is skipped. The full cleanup that actually frees memory is kept;
+  - scripts start with more memory (up to 2 GB, at most one eighth of the Mac's memory), so full cleanups are less frequent. After a wait of more than two seconds, such as loading, the game cleans up straight away if there is enough to free;
+  - a needless system call made each time a script starts is avoided.
+- Added **Mac audio output at 96,000 Hz** under **Performance**. It switches the Mac's audio output to 96,000 Hz while you play, then restores your usual setting when you quit.
+- **Light propagation** and **Steady frame pacing (120 Hz displays)** are no longer in beta. Both remain off by default.
+- **In-game colours**: the app now says that **Edge Smoothing** must be on in the game's graphics options for the styles to show.
+
+## TS3 Mac Fixer 1.7.0
 
 - Added **Light propagation** (beta) under **Light and colours**. Lamp light can reach other floors through openings and illuminate walls above foundations. Indoor light halos are softer. Press **Control + Option + E** to toggle the effect in game.
 
